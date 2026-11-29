@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "pr": 153,
+  "headBranch": "codex/issue-66-history-list",
+  "baseBranch": "master",
+  "mergeBase": "06d54abd9cb0d729dea4d56e93e9c5f7ac333c15",
+  "head": "feee7ec463e57672f4672aa341eee92516eeccee",
+  "groups": [
+    {
+      "label": "画面・起動",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 27,
+          "deletions": 1,
+          "changed": true,
+          "target": null
+        }
+      ]
+    },
+    {
+      "label": "アプリ(その他)",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 117,
+          "deletions": 0,
+          "changed": true,
+          "target": null
+        }
+      ]
+    },
+    {
+      "label": "ハーネス",
+      "files": [
+        {
+          "path": ".claude/skills/pr-explain/templates/explain.json",
+          "changed": false
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [],
+    "removed": [],
+    "files": []
+  },
+  "commits": [
+    {
+      "sha": "feee7ec463e57672f4672aa341eee92516eeccee",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-11-29T21:39:24+09:00",
+      "subject": "feat: 使い切り個体の履歴一覧を追加する",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 27,
+          "deletions": 1,
+          "patch": "@@ -5,24 +5,50 @@\n //  Created by DIO on 2026/09/28.\n //\n \n+import Foundation\n import SwiftUI\n \n struct ContentView: View {\n+    private nonisolated enum Tab: Hashable {\n+        case products\n+        case inventory\n+        case history\n+    }\n+\n+    @State private var selection = Tab.products\n+    @State private var inventoryStackID = UUID()\n+\n     var body: some View {\n-        TabView {\n+        TabView(selection: $selection) {\n             NavigationStack {\n                 ProductListView()\n             }\n             .tabItem {\n                 Label(\"商品\", systemImage: \"cabinet\")\n             }\n+            .tag(Tab.products)\n \n             NavigationStack {\n                 InventoryListView()\n             }\n+            .id(inventoryStackID)\n             .tabItem {\n                 Label(\"在庫\", systemImage: \"shippingbox\")\n             }\n+            .tag(Tab.inventory)\n+\n+            NavigationStack {\n+                HistoryListView(onOpenInventory: openInventoryList)\n+            }\n+            .tabItem {\n+                Label(\"履歴\", systemImage: \"clock\")\n+            }\n+            .tag(Tab.history)\n         }\n     }\n+\n+    private func openInventoryList() {\n+        inventoryStackID = UUID()\n+        selection = .inventory\n+    }\n }",
+          "patchLines": 52,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 117,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,117 @@\n+import Foundation\n+import SwiftData\n+import SwiftUI\n+\n+struct HistoryListView: View {\n+    let onOpenInventory: () -> Void\n+\n+    @State private var queryID = UUID()\n+    @State private var retainedItems: [Item] = []\n+\n+    var body: some View {\n+        HistoryQueryView(retainedItems: $retainedItems, onOpenInventory: onOpenInventory) { visibleItems in\n+            // クエリを作り直している間も、直前の結果を表示できるようにする。\n+            retainedItems = visibleItems\n+            queryID = UUID()\n+        }\n+        .id(queryID)\n+        .navigationTitle(\"使い切り履歴\")\n+    }\n+}\n+\n+private struct HistoryQueryView: View {\n+    @Query private var items: [Item]\n+    @Binding private var retainedItems: [Item]\n+\n+    let onOpenInventory: () -> Void\n+    let onRetry: ([Item]) -> Void\n+\n+    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n+        let consumedStatus = ItemStatus.consumed.rawValue\n+        _items = Query(\n+            FetchDescriptor<Item>(\n+                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n+                sortBy: [\n+                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n+                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n+                ]\n+            )\n+        )\n+        _retainedItems = retainedItems\n+        self.onOpenInventory = onOpenInventory\n+        self.onRetry = onRetry\n+    }\n+\n+    var body: some View {\n+        let fetchFailed = _items.fetchError != nil\n+        let results = fetchFailed && items.isEmpty ? retainedItems : items\n+        let visibleItems = results.filter { !$0.isDeleted && $0.modelContext != nil && $0.status == .consumed }\n+\n+        Group {\n+            if visibleItems.isEmpty && !fetchFailed {\n+                emptyState\n+            } else {\n+                List {\n+                    if fetchFailed {\n+                        Section {\n+                            Label(\"履歴を読み込めませんでした\", systemImage: \"exclamationmark.triangle\")\n+                            Button(\"再試行\") {\n+                                onRetry(visibleItems)\n+                            }\n+                        }\n+                    }\n+\n+                    ForEach(visibleItems, id: \\.persistentModelID) { item in\n+                        HistoryItemRow(item: item)\n+                    }\n+                }\n+            }\n+        }\n+        .onChange(of: fetchFailed, initial: true) { _, failed in\n+            if !failed {\n+                retainedItems = []\n+            }\n+        }\n+    }\n+\n+    private var emptyState: some View {\n+        ContentUnavailableView {\n+            Label(\"使い切り履歴はまだありません\", systemImage: \"clock\")\n+        } description: {\n+            Text(\"使い切った個体をここで確認できます。\")\n+        } actions: {\n+            Button(\"在庫一覧へ\", action: onOpenInventory)\n+                .buttonStyle(.borderedProminent)\n+                .accessibilityIdentifier(\"history-empty-open-inventory\")\n+        }\n+    }\n+}\n+\n+private struct HistoryItemRow: View {\n+    let item: Item\n+\n+    var body: some View {\n+        VStack(alignment: .leading, spacing: 4) {\n+            Text(InventoryProductLabels(product: item.product).name)\n+                .font(.headline)\n+\n+            Group {\n+                if let date = item.consumedDate {\n+                    Text(\"使い切り日: \\(date, format: .dateTime.year().month().day())\")\n+                } else {\n+                    Text(\"使い切り日: 未設定\")\n+                }\n+\n+                if let date = item.expirationDate {\n+                    Text(\"元の賞味期限: \\(date, format: .dateTime.year().month().day())\")\n+                } else {\n+                    Text(\"元の賞味期限: 未設定\")\n+                }\n+            }\n+            .font(.subheadline)\n+            .foregroundStyle(.secondary)\n+        }\n+        .fixedSize(horizontal: false, vertical: true)\n+        .accessibilityElement(children: .combine)\n+    }\n+}",
+          "patchLines": 118,
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "from": ".claude/skills/pr-explain/templates/explain.json",
+      "to": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+      "status": "kept"
+    }
+  ]
+}
