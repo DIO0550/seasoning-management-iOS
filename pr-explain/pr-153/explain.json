@@ -1,0 +1,537 @@
+{
+  "version": 1,
+  "pr": 153,
+  "sha": "feee7ec463e57672f4672aa341eee92516eeccee",
+  "issue": 66,
+  "overview": {
+    "title": "使い切った個体の履歴一覧",
+    "lead": "使い切った個体を在庫とは別のタブに表示する。同じ個体を読み、状態によって表示する一覧だけを分ける。",
+    "before": [
+      {
+        "text": "使い切った個体は在庫から外れ、商品詳細では履歴の件数だけが確認できた。"
+      }
+    ],
+    "after": [
+      {
+        "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
+        "message": "fetch"
+      },
+      {
+        "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
+        "message": "jump"
+      },
+      {
+        "text": "読み込みに失敗した場合は履歴が空とは扱わず、直前の行を残して再取得できる。"
+      }
+    ],
+    "highlights": [
+      {
+        "title": "在庫との境界",
+        "text": "履歴側は使い切りだけを抽出する。",
+        "go": {
+          "kind": "flow",
+          "id": "read"
+        }
+      },
+      {
+        "title": "空の履歴から在庫へ",
+        "text": "在庫一覧を先頭から開く。",
+        "go": {
+          "kind": "flow",
+          "id": "empty"
+        }
+      }
+    ]
+  },
+  "features": [
+    {
+      "id": "history",
+      "label": "使い切り履歴",
+      "role": "使い切った個体の表示と空状態の案内を担う。"
+    }
+  ],
+  "concepts": [
+    {
+      "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+      "name": "タブの切り替え",
+      "role": "商品・在庫・履歴を選び、各タブの画面遷移を持つ。",
+      "feature": "history",
+      "change": "履歴への入口と在庫一覧へ戻す操作を追加。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "name": "履歴の一覧",
+      "role": "使い切り個体の取得と、一覧・空・エラーの表示を担う。",
+      "feature": "history",
+      "change": "閲覧専用の履歴画面を追加。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Item.swift",
+      "name": "保存された個体",
+      "role": "状態と、賞味期限・開封日・使い切り日を同じ個体に保持する。",
+      "feature": "history"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
+      "name": "在庫の一覧",
+      "role": "未開封と使用中を抽出し、使い切った個体を表示しない。",
+      "feature": "history"
+    }
+  ],
+  "messages": [
+    {
+      "id": "open",
+      "from": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "kind": "cmd",
+      "name": "履歴一覧を開く",
+      "code": "HistoryListView(onOpenInventory: openInventoryList)",
+      "via": "call",
+      "status": "added"
+    },
+    {
+      "id": "fetch",
+      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Item.swift",
+      "kind": "qry",
+      "name": "使い切りの個体を取得",
+      "code": "FetchDescriptor<Item>(…)",
+      "via": "call",
+      "status": "added"
+    },
+    {
+      "id": "jump",
+      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+      "kind": "evt",
+      "name": "空状態から在庫一覧へ",
+      "code": "Button(… action: onOpenInventory)",
+      "via": "call",
+      "status": "added"
+    },
+    {
+      "id": "stock",
+      "from": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
+      "kind": "cmd",
+      "name": "在庫一覧を表示",
+      "code": "InventoryListView()",
+      "via": "state",
+      "status": "changed"
+    }
+  ],
+  "flows": [
+    {
+      "id": "read",
+      "label": "履歴タブを開く",
+      "steps": [
+        "open",
+        "fetch"
+      ]
+    },
+    {
+      "id": "empty",
+      "label": "空の履歴から在庫一覧へ戻る",
+      "steps": [
+        "jump",
+        "stock"
+      ]
+    }
+  ],
+  "commitStories": [
+    {
+      "sha": "feee7ec463e57672f4672aa341eee92516eeccee",
+      "phase": "core",
+      "role": "履歴の入口と閲覧専用の一覧をつなぐ。",
+      "why": "履歴タブと一覧を2ファイルで結び、既存の保存処理や在庫一覧は書き換えない。",
+      "flows": [
+        "read",
+        "empty"
+      ],
+      "before": [
+        {
+          "text": "使い切った個体は在庫から外れ、商品詳細では履歴の件数だけが確認できた。"
+        }
+      ],
+      "after": [
+        {
+          "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
+          "message": "fetch"
+        },
+        {
+          "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
+          "message": "jump"
+        },
+        {
+          "text": "読み込みに失敗した場合は履歴が空とは扱わず、直前の行を残して再取得できる。"
+        }
+      ],
+      "review": [
+        "使い切りの個体だけを取得する。",
+        "空状態からだけ在庫の遷移先を作り直す。",
+        "読み込み失敗で直前の行を隠さない。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "start": 29,
+          "end": 39,
+          "text": "全個体を読んで画面で選別するのではなく、取得条件に使い切りを指定する。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+          "start": 34,
+          "end": 34,
+          "text": "操作でこの識別子が変わると、在庫タブ内で積み重ねた画面をリセットする。"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "inventory-unit",
+      "label": "在庫の絞り込み",
+      "file": "src/SeasoningManager/SeasoningManagerTests/InventoryListTests.swift"
+    },
+    {
+      "id": "history-ui",
+      "label": "履歴の画面操作",
+      "file": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift"
+    }
+  ],
+  "tests": [
+    {
+      "id": "existing",
+      "suite": "inventory-unit",
+      "name": "inventoryKeepsEachCurrentItemAndExcludesConsumedAndUnknownStatuses",
+      "techniques": [
+        "state",
+        "regression"
+      ],
+      "why": "使い切った個体が在庫に混じってはならない。",
+      "given": "未開封2本・使用中1本・使い切り1本・未知状態1本を保存する。",
+      "when": "別の保存コンテキストで在庫の条件を使って取得する。",
+      "then": "未開封・使用中の3本だけを取得する。保存データには5本とも残る。",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/InventoryListTests.swift",
+        "start": 10,
+        "end": 33,
+        "text": "    @Test func inventoryKeepsEachCurrentItemAndExcludesConsumedAndUnknownStatuses() throws {\n        let container = try makeContainer()\n        let context = ModelContext(container)\n        let product = try Product(name: \"しょうゆ\", type: \"調味料\")\n        let unopened = Item(product: product)\n        let secondUnopened = Item(product: product)\n        let inUse = Item(product: product, status: .inUse)\n        let consumed = Item(product: product, status: .consumed)\n        let unknown = Item(product: product)\n        unknown.setValue(forKey: \\.statusRawValue, to: \"futureStatus\")\n        context.insert(product)\n        for item in [unopened, secondUnopened, inUse, consumed, unknown] {\n            context.insert(item)\n        }\n        try context.save()\n\n        let reader = ModelContext(container)\n        let items = try reader.fetch(InventoryListView.descriptor())\n\n        #expect(Set(items.map(\\.id)) == Set([unopened.id, secondUnopened.id, inUse.id]))\n        #expect(items.filter { $0.status == .unopened }.count == 2)\n        #expect(items.filter { $0.status == .inUse }.count == 1)\n        #expect(try reader.fetchCount(FetchDescriptor<Item>()) == 5)\n        #expect(!reader.hasChanges)"
+      },
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
+        "src/SeasoningManager/SeasoningManager/Item.swift"
+      ]
+    },
+    {
+      "id": "rows",
+      "suite": "history-ui",
+      "name": "使い切り個体の表示と順番を確認する",
+      "techniques": [
+        "state",
+        "regression"
+      ],
+      "why": "在庫の絞り込みだけでは新しい履歴画面の表示までは確認できない。",
+      "given": "異なる日に使い切った複数個体と、未開封・使用中を用意する。",
+      "when": "履歴タブを開き、在庫一覧と照合する。",
+      "then": "使い切りだけが新しい順に並び、商品名と2種類の日付を確認できる。",
+      "todo": true,
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+        "src/SeasoningManager/SeasoningManager/Item.swift"
+      ],
+      "covers": [
+        "fetch"
+      ]
+    },
+    {
+      "id": "empty",
+      "suite": "history-ui",
+      "name": "空の履歴から在庫一覧へ戻る",
+      "techniques": [
+        "boundary",
+        "regression"
+      ],
+      "why": "タブの切り替えだけでは登録画面が開いたままになる。",
+      "given": "履歴0件の状態で在庫の登録画面を開いておく。",
+      "when": "履歴タブから在庫一覧へ移動する。",
+      "then": "登録画面ではなく在庫一覧を開く。",
+      "todo": true,
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/ContentView.swift",
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
+      ],
+      "covers": [
+        "jump",
+        "stock"
+      ]
+    }
+  ],
+  "impact": {
+    "title": "使い切った日をあとから見返せる",
+    "lead": "履歴の件数だけでなく、使い切った個体を一覧で確認できる。",
+    "changed": {
+      "before": [
+        {
+          "text": "使い切った個体は在庫から外れ、商品詳細では履歴の件数だけが確認できた。"
+        }
+      ],
+      "after": [
+        {
+          "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
+          "message": "fetch"
+        },
+        {
+          "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
+          "message": "jump"
+        },
+        {
+          "text": "読み込みに失敗した場合は履歴が空とは扱わず、直前の行を残して再取得できる。"
+        }
+      ]
+    },
+    "added": [
+      {
+        "label": "まだ使い切ったものがない",
+        "before": [],
+        "after": [
+          {
+            "text": "空表示のボタンから在庫一覧を開ける。",
+            "message": "jump"
+          }
+        ],
+        "tests": [
+          "empty"
+        ]
+      }
+    ],
+    "kept": [
+      {
+        "text": "使い切った個体は通常の在庫一覧に表示されない。",
+        "tests": [
+          "existing"
+        ]
+      }
+    ]
+  },
+  "primers": [
+    {
+      "id": "state",
+      "kind": "language",
+      "category": "SwiftUI",
+      "label": "タブ選択と画面の状態",
+      "gist": "画面の状態は、ボタンやタブ操作の結果を次の描画へ伝える値。ここでは現在のタブを表す。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`@State` はビューが同じものとして扱われている間に値を保ち、値の変化で関連する表示を更新する。値の前にドル記号を付けた `$selection` は、親の選択値をタブから読み書きできる `Binding` になる。タグを付けた各タブが選択値の候補になる。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+            "start": 17,
+            "end": 47,
+            "text": "\n    @State private var selection = Tab.products\n    @State private var inventoryStackID = UUID()\n\n    var body: some View {\n        TabView(selection: $selection) {\n            NavigationStack {\n                ProductListView()\n            }\n            .tabItem {\n                Label(\"商品\", systemImage: \"cabinet\")\n            }\n            .tag(Tab.products)\n\n            NavigationStack {\n                InventoryListView()\n            }\n            .id(inventoryStackID)\n            .tabItem {\n                Label(\"在庫\", systemImage: \"shippingbox\")\n            }\n            .tag(Tab.inventory)\n\n            NavigationStack {\n                HistoryListView(onOpenInventory: openInventoryList)\n            }\n            .tabItem {\n                Label(\"履歴\", systemImage: \"clock\")\n            }\n            .tag(Tab.history)\n        }"
+          }
+        },
+        {
+          "kind": "caution",
+          "text": "タブの選択状態と、各タブ内でどこまで画面を開いたかは別々に管理される。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+          "lineRange": {
+            "start": 17,
+            "end": 47
+          },
+          "text": "この仕組みが使われる差分",
+          "shas": [
+            "feee7ec463e57672f4672aa341eee92516eeccee"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "root"
+      ]
+    },
+    {
+      "id": "query",
+      "kind": "language",
+      "category": "SwiftData",
+      "label": "保存したモデルの問い合わせ",
+      "gist": "問い合わせは条件に合う保存済みデータを一覧に取り出す仕組み。SwiftData は元のデータと結果を同期する。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`@Query` が結果を一覧に渡す。`FetchDescriptor<Item>` の山括弧は取得するモデル型、`#Predicate` の中の `$0` は比較対象の1個体を指す。キーパスで個体の列を指定し、使い切り日を第一、更新日を第二の並び順にする。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+            "start": 29,
+            "end": 39,
+            "text": "    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n        let consumedStatus = ItemStatus.consumed.rawValue\n        _items = Query(\n            FetchDescriptor<Item>(\n                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n                sortBy: [\n                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n                ]\n            )\n        )"
+          }
+        },
+        {
+          "kind": "caution",
+          "text": "取得条件に合う個体が0件なのと、取得自体が失敗したことは区別する。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "lineRange": {
+            "start": 29,
+            "end": 39
+          },
+          "text": "この仕組みが使われる差分",
+          "shas": [
+            "feee7ec463e57672f4672aa341eee92516eeccee"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "retry"
+      ]
+    },
+    {
+      "id": "root",
+      "kind": "codebase",
+      "category": "画面遷移",
+      "label": "在庫タブを一覧から開く",
+      "gist": "空状態にあるボタンは、在庫タブを選ぶだけでなく、その画面の積み重ねを初期化する。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`NavigationStack` はルートとそこから開いた画面を保持する。`.id` の値が変わると SwiftUI はスタックを新しいものとして扱うため、詳細や登録ではなくルートの在庫一覧から開ける。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+            "start": 31,
+            "end": 53,
+            "text": "            NavigationStack {\n                InventoryListView()\n            }\n            .id(inventoryStackID)\n            .tabItem {\n                Label(\"在庫\", systemImage: \"shippingbox\")\n            }\n            .tag(Tab.inventory)\n\n            NavigationStack {\n                HistoryListView(onOpenInventory: openInventoryList)\n            }\n            .tabItem {\n                Label(\"履歴\", systemImage: \"clock\")\n            }\n            .tag(Tab.history)\n        }\n    }\n\n    private func openInventoryList() {\n        inventoryStackID = UUID()\n        selection = .inventory\n    }"
+          }
+        },
+        {
+          "kind": "caution",
+          "text": "変えるのは画面の表示位置であり、使い切った個体を在庫へ戻す操作ではない。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/ContentView.swift",
+          "lineRange": {
+            "start": 31,
+            "end": 53
+          },
+          "text": "この仕組みが使われる差分",
+          "shas": [
+            "feee7ec463e57672f4672aa341eee92516eeccee"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "state"
+      ],
+      "status": "added",
+      "tests": [
+        "empty"
+      ]
+    },
+    {
+      "id": "retry",
+      "kind": "codebase",
+      "category": "読み込み",
+      "label": "読み込み失敗からの再取得",
+      "gist": "すでに読めた履歴は消さずに、もう一度読み込む手段を提供する。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "同じ問い合わせは直前に成功した結果を保持するが、ビューを作り直すと問い合わせも別になる。親に直前の行を退避して、作り直した取得が失敗する間にだけ使い、成功後は退避を消す。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+            "start": 46,
+            "end": 73,
+            "text": "        let fetchFailed = _items.fetchError != nil\n        let results = fetchFailed && items.isEmpty ? retainedItems : items\n        let visibleItems = results.filter { !$0.isDeleted && $0.modelContext != nil && $0.status == .consumed }\n\n        Group {\n            if visibleItems.isEmpty && !fetchFailed {\n                emptyState\n            } else {\n                List {\n                    if fetchFailed {\n                        Section {\n                            Label(\"履歴を読み込めませんでした\", systemImage: \"exclamationmark.triangle\")\n                            Button(\"再試行\") {\n                                onRetry(visibleItems)\n                            }\n                        }\n                    }\n\n                    ForEach(visibleItems, id: \\.persistentModelID) { item in\n                        HistoryItemRow(item: item)\n                    }\n                }\n            }\n        }\n        .onChange(of: fetchFailed, initial: true) { _, failed in\n            if !failed {\n                retainedItems = []\n            }"
+          }
+        },
+        {
+          "kind": "caution",
+          "text": "空で成功した場合も退避を消す。そうしないと、その後のエラーで以前の行が復活してしまう。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "lineRange": {
+            "start": 46,
+            "end": 73
+          },
+          "text": "この仕組みが使われる差分",
+          "shas": [
+            "feee7ec463e57672f4672aa341eee92516eeccee"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "query"
+      ],
+      "status": "added",
+      "tests": []
+    },
+    {
+      "id": "row",
+      "kind": "codebase",
+      "category": "一覧の表示",
+      "label": "個体の名前と二つの日付",
+      "gist": "商品名は参照先の商品から、使い切り日と元の賞味期限は保存済みの個体から読む。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "二つの日付は時刻を省いて並べる。値が無い場合は「未設定」を表示する。名前と日付を一つのアクセシビリティ要素にまとめることで、一つの個体の情報として読める。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+            "start": 94,
+            "end": 115,
+            "text": "        VStack(alignment: .leading, spacing: 4) {\n            Text(InventoryProductLabels(product: item.product).name)\n                .font(.headline)\n\n            Group {\n                if let date = item.consumedDate {\n                    Text(\"使い切り日: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"使い切り日: 未設定\")\n                }\n\n                if let date = item.expirationDate {\n                    Text(\"元の賞味期限: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"元の賞味期限: 未設定\")\n                }\n            }\n            .font(.subheadline)\n            .foregroundStyle(.secondary)\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .accessibilityElement(children: .combine)"
+          }
+        },
+        {
+          "kind": "caution",
+          "text": "元の賞味期限は保存済みの値で、現在の日付を使って計算した警告ではない。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "lineRange": {
+            "start": 94,
+            "end": 115
+          },
+          "text": "この仕組みが使われる差分",
+          "shas": [
+            "feee7ec463e57672f4672aa341eee92516eeccee"
+          ]
+        }
+      ],
+      "seeAlso": [],
+      "status": "added",
+      "tests": [
+        "rows"
+      ]
+    }
+  ]
+}
