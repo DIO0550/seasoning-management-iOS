@@ -338,8 +338,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertTrue(confirm.isEnabled)
 
         selectYear(validYear, from: rejectedYear, preview: preview, in: app)
-        let datePrefix = try XCTUnwrap(preview.label.split(separator: "」", maxSplits: 1).first)
-        let selectedDate = String(datePrefix.dropFirst())
+        let selectedDate = try recordedDate(from: preview)
         confirm.tap()
         XCTAssertTrue(confirm.disappears(within: 5))
         XCTAssertTrue(inventory.appears(within: 5))
@@ -358,6 +357,41 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertEqual(history.label, "使い切り履歴、1件")
         let storedDate = try detailElement("ui-test-stored-consumption-date", in: app)
         XCTAssertEqual(storedDate.label, selectedDate)
+
+        let historyTab = app.tabBars.buttons["履歴"]
+        let historyList = app.navigationBars["使い切り履歴"]
+        historyTab.tap()
+        XCTAssertTrue(historyList.appears(within: 5))
+        let historyRows = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "使い切り日:", "元の賞味期限:")
+        )
+        let withoutExpiration = historyRow(in: historyRows, name: name, consumedOn: selectedDate, expiration: "未設定")
+        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)
+        // 行と外側のセルが同じラベルを公開しても、1つの表示として扱う。
+        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\.label)).count, 1)
+
+        app.tabBars.buttons["在庫"].tap()
+        XCTAssertTrue(inventory.appears(within: 5))
+        XCTAssertTrue(sibling.appears(within: 5))
+        sibling.tap()
+        let olderDate = try consumeDatedSibling(in: app, consumedYear: validYear - 1)
+        XCTAssertTrue(inventory.appears(within: 5))
+        XCTAssertTrue(sibling.disappears(within: 5))
+
+        historyTab.tap()
+        XCTAssertTrue(historyList.appears(within: 5))
+        let withExpiration = historyRow(
+            in: historyRows, name: name, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration
+        )
+        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)
+        XCTAssertTrue(withExpiration.appears(within: 5), app.debugDescription)
+        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\.label)).count, 2)
+        let newerFrame = withoutExpiration.frame
+        let olderFrame = withExpiration.frame
+        XCTAssertFalse(newerFrame.isEmpty)
+        XCTAssertFalse(olderFrame.isEmpty)
+        // 後から保存した個体の方が、使い切り日が古いので下に来る。
+        XCTAssertLessThan(newerFrame.minY, olderFrame.minY)
     }
 
     @MainActor
@@ -466,6 +500,57 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["item-form-save"].isEnabled)
         app.buttons["item-form-cancel"].tap()
         XCTAssertTrue(app.staticTexts["在庫はまだありません"].appears(within: 5))
+    }
+
+    @MainActor
+    private func consumeDatedSibling(
+        in app: XCUIApplication, consumedYear: Int
+    ) throws -> (consumedDate: String, expiration: String) {
+        let expirationRow = app.descendants(matching: .any).matching(identifier: "item-detail-expiration").firstMatch
+        XCTAssertTrue(expirationRow.appears(within: 5), app.debugDescription)
+        let expirationPrefix = "賞味期限、"
+        let expirationLabel = expirationRow.label
+        XCTAssertTrue(expirationLabel.hasPrefix(expirationPrefix))
+        let expiration = try XCTUnwrap(expirationLabel.dropFirst(expirationPrefix.count).split(separator: "（").first)
+        XCTAssertNotEqual(expiration, "期限未設定")
+
+        let openingPreview = app.staticTexts["item-open-preview"]
+        let openingButton = app.buttons["item-detail-open"]
+        let initialOpeningYear = try presentDateSheet(with: openingButton, preview: openingPreview, in: app)
+        selectYear(consumedYear - 2, from: initialOpeningYear, preview: openingPreview, in: app)
+        let openConfirm = app.buttons["item-open-confirm"]
+        openConfirm.tap()
+        XCTAssertTrue(openConfirm.disappears(within: 5))
+
+        let consumeButton = app.buttons["item-detail-consume"]
+        XCTAssertTrue(consumeButton.appears(within: 5))
+        let preview = app.staticTexts["item-consume-preview"]
+        let initialYear = try presentDateSheet(with: consumeButton, preview: preview, in: app)
+        selectYear(consumedYear, from: initialYear, preview: preview, in: app)
+        let consumedDate = try recordedDate(from: preview)
+        let confirm = app.buttons["item-consume-confirm"]
+        confirm.tap()
+        XCTAssertTrue(confirm.disappears(within: 5))
+        return (consumedDate, String(expiration))
+    }
+
+    @MainActor
+    private func historyRow(
+        in rows: XCUIElementQuery, name: String, consumedOn: String, expiration: String
+    ) -> XCUIElement {
+        rows.matching(
+            NSPredicate(
+                format: "label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@",
+                name, "使い切り日: \(consumedOn)", "元の賞味期限: \(expiration)"
+            )
+        ).firstMatch
+    }
+
+    @MainActor
+    private func recordedDate(from preview: XCUIElement) throws -> String {
+        let datePrefix = try XCTUnwrap(preview.label.split(separator: "」", maxSplits: 1).first)
+        XCTAssertTrue(datePrefix.hasPrefix("「"))
+        return String(datePrefix.dropFirst())
     }
 
     @MainActor
