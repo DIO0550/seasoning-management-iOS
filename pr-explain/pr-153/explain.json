@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 153,
-  "sha": "feee7ec463e57672f4672aa341eee92516eeccee",
+  "sha": "e594e98b626e31de9c274ec53f78de13026dc948",
   "issue": 66,
   "overview": {
     "title": "使い切った個体の履歴一覧",
@@ -64,6 +64,13 @@
       "role": "使い切り個体の取得と、一覧・空・エラーの表示を担う。",
       "feature": "history",
       "change": "閲覧専用の履歴画面を追加。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+      "name": "画面操作の回帰テスト",
+      "role": "登録・開封・使い切りを実ストア上で操作して結果を確かめる。",
+      "feature": "history",
+      "change": "既存のテストを履歴タブまで延ばし、表示と並び順を確認する。"
     }
   ],
   "messages": [
@@ -151,6 +158,29 @@
           "text": "操作でこの識別子が変わると、在庫タブ内で積み重ねた画面をリセットする。"
         }
       ]
+    },
+    {
+      "sha": "e594e98b626e31de9c274ec53f78de13026dc948",
+      "phase": "revise",
+      "role": "既存の画面テストで新しい履歴タブを確認する。",
+      "why": "保存されたことだけを確認しても、履歴タブの欠落や並び順の取り違えは検出できない。先に保存した個体の使い切り日を新しくすることで、保存順が使われた場合にテストが失敗する。",
+      "flows": [
+        "read"
+      ],
+      "review": [
+        "2回目に保存する個体の使い切り日が1回目より古いこと。",
+        "商品名、使い切り日と期限を同じ行で照合すること。"
+      ],
+      "before": [
+        {
+          "text": "既存テストは保存後の在庫除外と商品詳細の件数・日付を確認していた。"
+        }
+      ],
+      "after": [
+        {
+          "text": "履歴の各行の表示内容と縦の並び順も確認する。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -189,22 +219,27 @@
     {
       "id": "rows",
       "suite": "history-ui",
-      "name": "使い切り個体の表示と順番を確認する",
+      "name": "testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory",
       "techniques": [
         "state",
         "regression"
       ],
       "why": "在庫の絞り込みだけでは新しい履歴画面の表示までは確認できない。",
-      "given": "異なる日に使い切った複数個体と、未開封・使用中を用意する。",
-      "when": "履歴タブを開き、在庫一覧と照合する。",
-      "then": "使い切りだけが新しい順に並び、商品名と2種類の日付を確認できる。",
-      "todo": true,
+      "given": "同じ商品に期限ありと期限なしの2本を登録し、期限なしを新しい使い切り日で先に保存する。",
+      "when": "実際に履歴を開き、期限ありの個体は後で古い使い切り日を指定して保存する。",
+      "then": "履歴には保存順ではなく使い切り日の降順で並び、各行の商品名・使い切り日と元の賞味期限または未設定を確認できる。",
       "targets": [
         "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
       ],
       "covers": [
         "open"
-      ]
+      ],
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+        "start": 361,
+        "end": 394,
+        "text": "        let historyTab = app.tabBars.buttons[\"履歴\"]\n        let historyList = app.navigationBars[\"使い切り履歴\"]\n        historyTab.tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        let historyRows = app.descendants(matching: .any).matching(\n            NSPredicate(format: \"label CONTAINS %@ AND label CONTAINS %@\", \"使い切り日:\", \"元の賞味期限:\")\n        )\n        let withoutExpiration = historyRow(in: historyRows, name: name, consumedOn: selectedDate, expiration: \"未設定\")\n        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n        // 行と外側のセルが同じラベルを公開しても、1つの表示として扱う。\n        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\\.label)).count, 1)\n\n        app.tabBars.buttons[\"在庫\"].tap()\n        XCTAssertTrue(inventory.appears(within: 5))\n        XCTAssertTrue(sibling.appears(within: 5))\n        sibling.tap()\n        let olderDate = try consumeDatedSibling(in: app, consumedYear: validYear - 1)\n        XCTAssertTrue(inventory.appears(within: 5))\n        XCTAssertTrue(sibling.disappears(within: 5))\n\n        historyTab.tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        let withExpiration = historyRow(\n            in: historyRows, name: name, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n        )\n        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertTrue(withExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\\.label)).count, 2)\n        let newerFrame = withoutExpiration.frame\n        let olderFrame = withExpiration.frame\n        XCTAssertFalse(newerFrame.isEmpty)\n        XCTAssertFalse(olderFrame.isEmpty)\n        // 後から保存した個体の方が、使い切り日が古いので下に来る。\n        XCTAssertLessThan(newerFrame.minY, olderFrame.minY)"
+      }
     },
     {
       "id": "empty",
