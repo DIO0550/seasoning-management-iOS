@@ -14,7 +14,7 @@
     "after": [
       {
         "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
-        "message": "fetch"
+        "message": "open"
       },
       {
         "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
@@ -64,18 +64,6 @@
       "role": "使い切り個体の取得と、一覧・空・エラーの表示を担う。",
       "feature": "history",
       "change": "閲覧専用の履歴画面を追加。"
-    },
-    {
-      "path": "src/SeasoningManager/SeasoningManager/Item.swift",
-      "name": "保存された個体",
-      "role": "状態と、賞味期限・開封日・使い切り日を同じ個体に保持する。",
-      "feature": "history"
-    },
-    {
-      "path": "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
-      "name": "在庫の一覧",
-      "role": "未開封と使用中を抽出し、使い切った個体を表示しない。",
-      "feature": "history"
     }
   ],
   "messages": [
@@ -90,16 +78,6 @@
       "status": "added"
     },
     {
-      "id": "fetch",
-      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-      "to": "src/SeasoningManager/SeasoningManager/Item.swift",
-      "kind": "qry",
-      "name": "使い切りの個体を取得",
-      "code": "FetchDescriptor<Item>(…)",
-      "via": "call",
-      "status": "added"
-    },
-    {
       "id": "jump",
       "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
       "to": "src/SeasoningManager/SeasoningManager/ContentView.swift",
@@ -108,16 +86,6 @@
       "code": "Button(… action: onOpenInventory)",
       "via": "call",
       "status": "added"
-    },
-    {
-      "id": "stock",
-      "from": "src/SeasoningManager/SeasoningManager/ContentView.swift",
-      "to": "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
-      "kind": "cmd",
-      "name": "在庫一覧を表示",
-      "code": "InventoryListView()",
-      "via": "state",
-      "status": "changed"
     }
   ],
   "flows": [
@@ -125,16 +93,14 @@
       "id": "read",
       "label": "履歴タブを開く",
       "steps": [
-        "open",
-        "fetch"
+        "open"
       ]
     },
     {
       "id": "empty",
       "label": "空の履歴から在庫一覧へ戻る",
       "steps": [
-        "jump",
-        "stock"
+        "jump"
       ]
     }
   ],
@@ -156,7 +122,7 @@
       "after": [
         {
           "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
-          "message": "fetch"
+          "message": "open"
         },
         {
           "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
@@ -174,7 +140,7 @@
       "notes": [
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-          "start": 29,
+          "start": 23,
           "end": 39,
           "text": "全個体を読んで画面で選別するのではなく、取得条件に使い切りを指定する。"
         },
@@ -218,10 +184,7 @@
         "end": 33,
         "text": "    @Test func inventoryKeepsEachCurrentItemAndExcludesConsumedAndUnknownStatuses() throws {\n        let container = try makeContainer()\n        let context = ModelContext(container)\n        let product = try Product(name: \"しょうゆ\", type: \"調味料\")\n        let unopened = Item(product: product)\n        let secondUnopened = Item(product: product)\n        let inUse = Item(product: product, status: .inUse)\n        let consumed = Item(product: product, status: .consumed)\n        let unknown = Item(product: product)\n        unknown.setValue(forKey: \\.statusRawValue, to: \"futureStatus\")\n        context.insert(product)\n        for item in [unopened, secondUnopened, inUse, consumed, unknown] {\n            context.insert(item)\n        }\n        try context.save()\n\n        let reader = ModelContext(container)\n        let items = try reader.fetch(InventoryListView.descriptor())\n\n        #expect(Set(items.map(\\.id)) == Set([unopened.id, secondUnopened.id, inUse.id]))\n        #expect(items.filter { $0.status == .unopened }.count == 2)\n        #expect(items.filter { $0.status == .inUse }.count == 1)\n        #expect(try reader.fetchCount(FetchDescriptor<Item>()) == 5)\n        #expect(!reader.hasChanges)"
       },
-      "targets": [
-        "src/SeasoningManager/SeasoningManager/Features/Inventory/InventoryListView.swift",
-        "src/SeasoningManager/SeasoningManager/Item.swift"
-      ]
+      "targets": []
     },
     {
       "id": "rows",
@@ -237,11 +200,10 @@
       "then": "使い切りだけが新しい順に並び、商品名と2種類の日付を確認できる。",
       "todo": true,
       "targets": [
-        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-        "src/SeasoningManager/SeasoningManager/Item.swift"
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
       ],
       "covers": [
-        "fetch"
+        "open"
       ]
     },
     {
@@ -262,8 +224,7 @@
         "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
       ],
       "covers": [
-        "jump",
-        "stock"
+        "jump"
       ]
     }
   ],
@@ -279,7 +240,7 @@
       "after": [
         {
           "text": "履歴タブで使い切り日・商品名・元の賞味期限を確認できる。",
-          "message": "fetch"
+          "message": "open"
         },
         {
           "text": "履歴が空なら、以前開いていた詳細や登録画面ではなく在庫一覧へ移動できる。",
@@ -372,9 +333,9 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-            "start": 29,
+            "start": 23,
             "end": 39,
-            "text": "    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n        let consumedStatus = ItemStatus.consumed.rawValue\n        _items = Query(\n            FetchDescriptor<Item>(\n                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n                sortBy: [\n                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n                ]\n            )\n        )"
+            "text": "    @Query private var items: [Item]\n    @Binding private var retainedItems: [Item]\n\n    let onOpenInventory: () -> Void\n    let onRetry: ([Item]) -> Void\n\n    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n        let consumedStatus = ItemStatus.consumed.rawValue\n        _items = Query(\n            FetchDescriptor<Item>(\n                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n                sortBy: [\n                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n                ]\n            )\n        )"
           }
         },
         {
@@ -386,7 +347,7 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
           "lineRange": {
-            "start": 29,
+            "start": 23,
             "end": 39
           },
           "text": "この仕組みが使われる差分",
@@ -455,6 +416,15 @@
         {
           "kind": "text",
           "text": "同じ問い合わせは直前に成功した結果を保持するが、ビューを作り直すと問い合わせも別になる。親に直前の行を退避して、作り直した取得が失敗する間にだけ使い、成功後は退避を消す。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+            "start": 6,
+            "end": 18,
+            "text": "    let onOpenInventory: () -> Void\n\n    @State private var queryID = UUID()\n    @State private var retainedItems: [Item] = []\n\n    var body: some View {\n        HistoryQueryView(retainedItems: $retainedItems, onOpenInventory: onOpenInventory) { visibleItems in\n            // クエリを作り直している間も、直前の結果を表示できるようにする。\n            retainedItems = visibleItems\n            queryID = UUID()\n        }\n        .id(queryID)\n        .navigationTitle(\"使い切り履歴\")"
+          }
         },
         {
           "kind": "excerpt",
