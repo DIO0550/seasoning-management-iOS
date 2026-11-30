@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 153,
-  "sha": "e594e98b626e31de9c274ec53f78de13026dc948",
+  "sha": "f926a208a00593a9d1ce9be01146d423de32ee64",
   "issue": 66,
   "overview": {
     "title": "使い切った個体の履歴一覧",
@@ -61,9 +61,9 @@
     {
       "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
       "name": "履歴の一覧",
-      "role": "使い切り個体の取得と、一覧・空・エラーの表示を担う。",
+      "role": "画面タイトルと、再取得時に直前の表示を保持する状態を担う。",
       "feature": "history",
-      "change": "閲覧専用の履歴画面を追加。"
+      "change": "データを取る部分と行の描画を別ファイルへ移した。"
     },
     {
       "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
@@ -71,6 +71,20 @@
       "role": "登録・開封・使い切りを実ストア上で操作して結果を確かめる。",
       "feature": "history",
       "change": "既存のテストを履歴タブまで延ばし、表示と並び順を確認する。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+      "name": "履歴の取得と表示分岐",
+      "role": "使い切り個体を読み込み、一覧・空・エラーを切り替える。",
+      "feature": "history",
+      "change": "クエリを画面の入口から分離した。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift",
+      "name": "履歴の一行",
+      "role": "受け取った商品名と日付を並べる。保存モデルは読み取らない。",
+      "feature": "history",
+      "change": "行表示を保存モデルに依存しない部品へ切り出した。"
     }
   ],
   "messages": [
@@ -86,11 +100,31 @@
     },
     {
       "id": "jump",
-      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
       "to": "src/SeasoningManager/SeasoningManager/ContentView.swift",
       "kind": "evt",
       "name": "空状態から在庫一覧へ",
       "code": "Button(… action: onOpenInventory)",
+      "via": "call",
+      "status": "added"
+    },
+    {
+      "id": "list-content",
+      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+      "kind": "qry",
+      "name": "履歴の内容を取得・表示",
+      "code": "HistoryQueryView(retainedItems: …, onOpenInventory: …)",
+      "via": "call",
+      "status": "added"
+    },
+    {
+      "id": "show-row",
+      "from": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift",
+      "kind": "cmd",
+      "name": "商品名と日付を行に渡す",
+      "code": "HistoryItemRow(productName: …, consumedDate: …, expirationDate: …)",
       "via": "call",
       "status": "added"
     }
@@ -100,13 +134,17 @@
       "id": "read",
       "label": "履歴タブを開く",
       "steps": [
-        "open"
+        "open",
+        "list-content",
+        "show-row"
       ]
     },
     {
       "id": "empty",
       "label": "空の履歴から在庫一覧へ戻る",
       "steps": [
+        "open",
+        "list-content",
         "jump"
       ]
     }
@@ -181,6 +219,28 @@
           "text": "履歴の各行の表示内容と縦の並び順も確認する。"
         }
       ]
+    },
+    {
+      "sha": "f926a208a00593a9d1ce9be01146d423de32ee64",
+      "phase": "revise",
+      "role": "履歴を画面・取得表示・一行に分ける。",
+      "why": "商品詳細などで行だけを使いたいとき、保存モデルや履歴全体の取得処理から切り離して使えるようにする。",
+      "flows": [
+        "read",
+        "empty"
+      ],
+      "review": [
+        "行には商品名と日付だけを渡す。",
+        "空表示、取得失敗の案内、再試行は元の取得画面に残す。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift",
+          "start": 4,
+          "end": 7,
+          "text": "値だけを受け取るので、保存モデルの読み込みは親の責務になる。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -229,10 +289,14 @@
       "when": "実際に履歴を開き、期限ありの個体は後で古い使い切り日を指定して保存する。",
       "then": "履歴には保存順ではなく使い切り日の降順で並び、各行の商品名・使い切り日と元の賞味期限または未設定を確認できる。",
       "targets": [
-        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift"
       ],
       "covers": [
-        "open"
+        "open",
+        "list-content",
+        "show-row"
       ],
       "excerpt": {
         "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
@@ -256,7 +320,8 @@
       "todo": true,
       "targets": [
         "src/SeasoningManager/SeasoningManager/ContentView.swift",
-        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift"
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+        "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift"
       ],
       "covers": [
         "jump"
@@ -367,10 +432,10 @@
         {
           "kind": "excerpt",
           "excerpt": {
-            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-            "start": 23,
-            "end": 39,
-            "text": "    @Query private var items: [Item]\n    @Binding private var retainedItems: [Item]\n\n    let onOpenInventory: () -> Void\n    let onRetry: ([Item]) -> Void\n\n    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n        let consumedStatus = ItemStatus.consumed.rawValue\n        _items = Query(\n            FetchDescriptor<Item>(\n                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n                sortBy: [\n                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n                ]\n            )\n        )"
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+            "start": 6,
+            "end": 23,
+            "text": "    @Query private var items: [Item]\n    @Binding private var retainedItems: [Item]\n\n    let onOpenInventory: () -> Void\n    let onRetry: ([Item]) -> Void\n\n    init(retainedItems: Binding<[Item]>, onOpenInventory: @escaping () -> Void, onRetry: @escaping ([Item]) -> Void) {\n        let consumedStatus = ItemStatus.consumed.rawValue\n        _items = Query(\n            FetchDescriptor<Item>(\n                predicate: #Predicate { $0.statusRawValue == consumedStatus },\n                sortBy: [\n                    SortDescriptor(\\Item.consumedDate, order: .reverse),\n                    SortDescriptor(\\Item.updatedAt, order: .reverse),\n                ]\n            )\n        )\n        _retainedItems = retainedItems"
           }
         },
         {
@@ -380,14 +445,14 @@
       ],
       "occurrences": [
         {
-          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
           "lineRange": {
-            "start": 23,
-            "end": 39
+            "start": 6,
+            "end": 23
           },
-          "text": "この仕組みが使われる差分",
+          "text": "使い切りの判定と並び順を指定する。",
           "shas": [
-            "feee7ec463e57672f4672aa341eee92516eeccee"
+            "f926a208a00593a9d1ce9be01146d423de32ee64"
           ]
         }
       ],
@@ -458,16 +523,16 @@
             "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
             "start": 6,
             "end": 18,
-            "text": "    let onOpenInventory: () -> Void\n\n    @State private var queryID = UUID()\n    @State private var retainedItems: [Item] = []\n\n    var body: some View {\n        HistoryQueryView(retainedItems: $retainedItems, onOpenInventory: onOpenInventory) { visibleItems in\n            // クエリを作り直している間も、直前の結果を表示できるようにする。\n            retainedItems = visibleItems\n            queryID = UUID()\n        }\n        .id(queryID)\n        .navigationTitle(\"使い切り履歴\")"
+            "text": "\n    @State private var queryID = UUID()\n    @State private var retainedItems: [Item] = []\n\n    var body: some View {\n        HistoryQueryView(retainedItems: $retainedItems, onOpenInventory: onOpenInventory) { visibleItems in\n            // クエリを作り直している間も、直前の結果を表示できるようにする。\n            retainedItems = visibleItems\n            queryID = UUID()\n        }\n        .id(queryID)\n        .navigationTitle(\"使い切り履歴\")\n    }"
           }
         },
         {
           "kind": "excerpt",
           "excerpt": {
-            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-            "start": 46,
-            "end": 73,
-            "text": "        let fetchFailed = _items.fetchError != nil\n        let results = fetchFailed && items.isEmpty ? retainedItems : items\n        let visibleItems = results.filter { !$0.isDeleted && $0.modelContext != nil && $0.status == .consumed }\n\n        Group {\n            if visibleItems.isEmpty && !fetchFailed {\n                emptyState\n            } else {\n                List {\n                    if fetchFailed {\n                        Section {\n                            Label(\"履歴を読み込めませんでした\", systemImage: \"exclamationmark.triangle\")\n                            Button(\"再試行\") {\n                                onRetry(visibleItems)\n                            }\n                        }\n                    }\n\n                    ForEach(visibleItems, id: \\.persistentModelID) { item in\n                        HistoryItemRow(item: item)\n                    }\n                }\n            }\n        }\n        .onChange(of: fetchFailed, initial: true) { _, failed in\n            if !failed {\n                retainedItems = []\n            }"
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+            "start": 29,
+            "end": 59,
+            "text": "        let fetchFailed = _items.fetchError != nil\n        let results = fetchFailed && items.isEmpty ? retainedItems : items\n        let visibleItems = results.filter { !$0.isDeleted && $0.modelContext != nil && $0.status == .consumed }\n\n        Group {\n            if visibleItems.isEmpty && !fetchFailed {\n                emptyState\n            } else {\n                List {\n                    if fetchFailed {\n                        Section {\n                            Label(\"履歴を読み込めませんでした\", systemImage: \"exclamationmark.triangle\")\n                            Button(\"再試行\") {\n                                onRetry(visibleItems)\n                            }\n                        }\n                    }\n\n                    ForEach(visibleItems, id: \\.persistentModelID) { item in\n                        HistoryItemRow(\n                            productName: InventoryProductLabels(product: item.product).name,\n                            consumedDate: item.consumedDate,\n                            expirationDate: item.expirationDate\n                        )\n                    }\n                }\n            }\n        }\n        .onChange(of: fetchFailed, initial: true) { _, failed in\n            if !failed {\n                retainedItems = []"
           }
         },
         {
@@ -477,14 +542,14 @@
       ],
       "occurrences": [
         {
-          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
           "lineRange": {
-            "start": 46,
-            "end": 73
+            "start": 29,
+            "end": 59
           },
-          "text": "この仕組みが使われる差分",
+          "text": "前回の行を保持して再試行する。",
           "shas": [
-            "feee7ec463e57672f4672aa341eee92516eeccee"
+            "f926a208a00593a9d1ce9be01146d423de32ee64"
           ]
         }
       ],
@@ -499,36 +564,56 @@
       "kind": "codebase",
       "category": "一覧の表示",
       "label": "個体の名前と二つの日付",
-      "gist": "商品名は参照先の商品から、使い切り日と元の賞味期限は保存済みの個体から読む。",
+      "gist": "行は商品名と日付だけを受け取る。データの取得や個体の状態を知らないため、履歴以外の画面にも組み込める。",
       "passages": [
         {
           "kind": "text",
-          "text": "二つの日付は時刻を省いて並べる。値が無い場合は「未設定」を表示する。名前と日付を一つのアクセシビリティ要素にまとめることで、一つの個体の情報として読める。"
+          "text": "一覧の側で現在の商品の名前と個体に保存されている二つの日付を読む。その三つの値だけを、表示を担当する行へ渡す。"
         },
         {
           "kind": "excerpt",
           "excerpt": {
-            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
-            "start": 94,
-            "end": 115,
-            "text": "        VStack(alignment: .leading, spacing: 4) {\n            Text(InventoryProductLabels(product: item.product).name)\n                .font(.headline)\n\n            Group {\n                if let date = item.consumedDate {\n                    Text(\"使い切り日: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"使い切り日: 未設定\")\n                }\n\n                if let date = item.expirationDate {\n                    Text(\"元の賞味期限: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"元の賞味期限: 未設定\")\n                }\n            }\n            .font(.subheadline)\n            .foregroundStyle(.secondary)\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .accessibilityElement(children: .combine)"
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+            "start": 47,
+            "end": 51,
+            "text": "                    ForEach(visibleItems, id: \\.persistentModelID) { item in\n                        HistoryItemRow(\n                            productName: InventoryProductLabels(product: item.product).name,\n                            consumedDate: item.consumedDate,\n                            expirationDate: item.expirationDate"
+          }
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift",
+            "start": 4,
+            "end": 31,
+            "text": "struct HistoryItemRow: View {\n    let productName: String\n    let consumedDate: Date?\n    let expirationDate: Date?\n\n    var body: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(productName)\n                .font(.headline)\n\n            Group {\n                if let date = consumedDate {\n                    Text(\"使い切り日: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"使い切り日: 未設定\")\n                }\n\n                if let date = expirationDate {\n                    Text(\"元の賞味期限: \\(date, format: .dateTime.year().month().day())\")\n                } else {\n                    Text(\"元の賞味期限: 未設定\")\n                }\n            }\n            .font(.subheadline)\n            .foregroundStyle(.secondary)\n        }\n        .fixedSize(horizontal: false, vertical: true)\n        .accessibilityElement(children: .combine)"
           }
         },
         {
           "kind": "caution",
-          "text": "元の賞味期限は保存済みの値で、現在の日付を使って計算した警告ではない。"
+          "text": "値が無いときの「未設定」と、名前と日付を一つにまとめる読み上げは従来どおり。"
         }
       ],
       "occurrences": [
         {
-          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryListView.swift",
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryItemRow.swift",
           "lineRange": {
-            "start": 94,
-            "end": 115
+            "start": 4,
+            "end": 7
           },
-          "text": "この仕組みが使われる差分",
+          "text": "保存モデルを持たない部品の入力。",
           "shas": [
-            "feee7ec463e57672f4672aa341eee92516eeccee"
+            "f926a208a00593a9d1ce9be01146d423de32ee64"
+          ]
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+          "lineRange": {
+            "start": 47,
+            "end": 51
+          },
+          "text": "データの読み取りと表示の受け渡し。",
+          "shas": [
+            "f926a208a00593a9d1ce9be01146d423de32ee64"
           ]
         }
       ],
