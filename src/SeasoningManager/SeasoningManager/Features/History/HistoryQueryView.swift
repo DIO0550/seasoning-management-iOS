@@ -45,14 +45,20 @@ struct HistoryQueryView: View {
                     }
 
                     ForEach(visibleItems, id: \.persistentModelID) { item in
-                        HistoryItemRow(
-                            productName: InventoryProductLabels(product: item.product).name,
-                            consumedDate: item.consumedDate,
-                            expirationDate: item.expirationDate
-                        )
+                        NavigationLink(value: HistoryDetailRoute(itemID: item.id, modelID: item.persistentModelID)) {
+                            HistoryItemRow(
+                                productName: InventoryProductLabels(product: item.product).name,
+                                consumedDate: item.consumedDate,
+                                expirationDate: item.expirationDate
+                            )
+                        }
+                        .accessibilityIdentifier("history-item-link")
                     }
                 }
             }
+        }
+        .navigationDestination(for: HistoryDetailRoute.self) { route in
+            HistoryDetailView(itemID: route.itemID, modelID: route.modelID)
         }
         .onChange(of: fetchFailed, initial: true) { _, failed in
             if !failed {
@@ -72,4 +78,9 @@ struct HistoryQueryView: View {
                 .accessibilityIdentifier("history-empty-open-inventory")
         }
     }
+}
+
+private nonisolated struct HistoryDetailRoute: Hashable {
+    let itemID: UUID
+    let modelID: PersistentIdentifier
 }
