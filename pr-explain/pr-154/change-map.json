@@ -1,0 +1,97 @@
+{
+  "version": 2,
+  "pr": 154,
+  "headBranch": "codex/issue-69-history-detail",
+  "baseBranch": "master",
+  "mergeBase": "5d137f9549c8bbf3a242acf9543e6346abc0a005",
+  "head": "b19fea0522823d1a9ea3e5d75e089e5488cb9df8",
+  "groups": [
+    {
+      "label": "UI テスト",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 65,
+          "deletions": 8,
+          "changed": true,
+          "target": null
+        }
+      ]
+    },
+    {
+      "label": "アプリ(その他)",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 132,
+          "deletions": 0,
+          "changed": true,
+          "target": null
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 16,
+          "deletions": 5,
+          "changed": true,
+          "target": null
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [],
+    "removed": [],
+    "files": [
+      "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift"
+    ]
+  },
+  "commits": [
+    {
+      "sha": "b19fea0522823d1a9ea3e5d75e089e5488cb9df8",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-01T19:56:38+09:00",
+      "subject": "Add read-only consumed item history details (#69)",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 132,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,132 @@\n+import Foundation\n+import SwiftData\n+import SwiftUI\n+\n+struct HistoryDetailView: View {\n+    @Environment(\\.calendar) private var calendar\n+    @Environment(\\.locale) private var locale\n+    @Query private var items: [Item]\n+\n+    private let modelID: PersistentIdentifier\n+\n+    init(itemID: UUID, modelID: PersistentIdentifier) {\n+        var descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })\n+        descriptor.includePendingChanges = false\n+        _items = Query(descriptor)\n+        self.modelID = modelID\n+    }\n+\n+    private var selectedItem: Item? {\n+        // 同じ個体IDを持つ別のモデルがあっても、一覧で選んだ1本だけを表示する。\n+        items.first { item in\n+            !item.isDeleted && item.modelContext != nil && item.persistentModelID == modelID && item.status == .consumed\n+        }\n+    }\n+\n+    var body: some View {\n+        let fetchErrorMessage = _items.fetchError.map {\n+            \"\\($0.localizedDescription) 履歴一覧に戻って、もう一度選んでください。\"\n+        }\n+\n+        Group {\n+            if let item = selectedItem {\n+                details(for: item, fetchErrorMessage: fetchErrorMessage)\n+            } else if let fetchErrorMessage {\n+                ContentUnavailableView(\n+                    \"履歴を読み込めませんでした\",\n+                    systemImage: \"exclamationmark.triangle\",\n+                    description: Text(fetchErrorMessage)\n+                )\n+            } else {\n+                ContentUnavailableView(\n+                    \"履歴が見つかりません\",\n+                    systemImage: \"clock\",\n+                    description: Text(\"履歴一覧に戻って、表示されている個体を選んでください。\")\n+                )\n+            }\n+        }\n+        .navigationTitle(\"使い切り詳細\")\n+        .navigationBarTitleDisplayMode(.inline)\n+    }\n+\n+    private func details(for item: Item, fetchErrorMessage: String?) -> some View {\n+        Form {\n+            if let fetchErrorMessage {\n+                Section {\n+                    Label(\"履歴を読み込めませんでした\", systemImage: \"exclamationmark.triangle\")\n+                    Text(fetchErrorMessage)\n+                }\n+            }\n+\n+            Section(\"個体情報\") {\n+                detailRow(\"状態\", value: ItemStatus.consumed.displayName)\n+                    .accessibilityIdentifier(\"history-detail-status\")\n+                detailRow(\"開封日\", value: dateText(item.openingDate))\n+                    .accessibilityIdentifier(\"history-detail-opening-date\")\n+                detailRow(\"使い切り日\", value: dateText(item.consumedDate))\n+                    .accessibilityIdentifier(\"history-detail-consumed-date\")\n+                detailRow(\"元の賞味期限\", value: dateText(item.expirationDate))\n+                    .accessibilityIdentifier(\"history-detail-expiration-date\")\n+            }\n+\n+            // 選択時のコピーではなく、描画時に個体が参照する商品の現在値を読む。\n+            if let product = item.product, let detail = ProductDetailContent(product: product) {\n+                productSections(detail)\n+            } else {\n+                Section(\"商品情報\") {\n+                    Text(\"商品情報なし\")\n+                        .foregroundStyle(.secondary)\n+                }\n+            }\n+        }\n+    }\n+\n+    @ViewBuilder\n+    private func productSections(_ detail: ProductDetailContent) -> some View {\n+        Section(\"商品情報\") {\n+            detailRow(\"商品名\", value: detail.name)\n+                .accessibilityIdentifier(\"history-detail-product-name\")\n+            detailRow(\"種類\", value: detail.type)\n+                .accessibilityIdentifier(\"history-detail-product-type\")\n+            detailRow(\"価格\", value: detail.price)\n+        }\n+\n+        Section(\"画像\") {\n+            if let image = detail.image {\n+                Image(uiImage: image)\n+                    .resizable()\n+                    .scaledToFit()\n+                    .frame(maxWidth: .infinity, maxHeight: 240)\n+                    .accessibilityLabel(\"商品画像\")\n+            } else {\n+                Label(\"画像なし\", systemImage: \"photo\")\n+                    .foregroundStyle(.secondary)\n+            }\n+        }\n+\n+        Section(\"栄養素\") {\n+            detailRow(\"基準\", value: detail.nutrientBasis)\n+            detailRow(\"カロリー\", value: detail.calories)\n+            detailRow(\"タンパク質\", value: detail.protein)\n+            detailRow(\"脂質\", value: detail.fat)\n+            detailRow(\"糖質\", value: detail.sugar)\n+            detailRow(\"炭水化物\", value: detail.carbohydrates)\n+        }\n+    }\n+\n+    private func detailRow(_ label: String, value: String) -> some View {\n+        LabeledContent(label) {\n+            Text(value)\n+                .fixedSize(horizontal: false, vertical: true)\n+        }\n+        .accessibilityElement(children: .ignore)\n+        .accessibilityLabel(\"\\(label)、\\(value)\")\n+    }\n+\n+    private func dateText(_ date: Date?) -> String {\n+        let style = Date.FormatStyle(\n+            date: .abbreviated, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone\n+        )\n+        return date?.formatted(style) ?? \"未設定\"\n+    }\n+}",
+          "patchLines": 133,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryQueryView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 16,
+          "deletions": 5,
+          "patch": "@@ -45,15 +45,21 @@ struct HistoryQueryView: View {\n                     }\n \n                     ForEach(visibleItems, id: \\.persistentModelID) { item in\n-                        HistoryItemRow(\n-                            productName: InventoryProductLabels(product: item.product).name,\n-                            consumedDate: item.consumedDate,\n-                            expirationDate: item.expirationDate\n-                        )\n+                        NavigationLink(value: HistoryDetailRoute(itemID: item.id, modelID: item.persistentModelID)) {\n+                            HistoryItemRow(\n+                                productName: InventoryProductLabels(product: item.product).name,\n+                                consumedDate: item.consumedDate,\n+                                expirationDate: item.expirationDate\n+                            )\n+                        }\n+                        .accessibilityIdentifier(\"history-item-link\")\n                     }\n                 }\n             }\n         }\n+        .navigationDestination(for: HistoryDetailRoute.self) { route in\n+            HistoryDetailView(itemID: route.itemID, modelID: route.modelID)\n+        }\n         .onChange(of: fetchFailed, initial: true) { _, failed in\n             if !failed {\n                 retainedItems = []\n@@ -73,3 +79,8 @@ struct HistoryQueryView: View {\n         }\n     }\n }\n+\n+private nonisolated struct HistoryDetailRoute: Hashable {\n+    let itemID: UUID\n+    let modelID: PersistentIdentifier\n+}",
+          "patchLines": 36,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 65,
+          "deletions": 8,
+          "patch": "@@ -310,6 +310,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         let initialOpeningYear = try presentDateSheet(with: open, preview: openingPreview, in: app)\n         let openingYear = initialOpeningYear - 2\n         selectYear(openingYear, from: initialOpeningYear, preview: openingPreview, in: app)\n+        let openingDate = try recordedDate(from: openingPreview)\n         let openConfirm = app.buttons[\"item-open-confirm\"]\n         openConfirm.tap()\n         XCTAssertTrue(openConfirm.disappears(within: 5))\n@@ -362,13 +363,10 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         let historyList = app.navigationBars[\"使い切り履歴\"]\n         historyTab.tap()\n         XCTAssertTrue(historyList.appears(within: 5))\n-        let historyRows = app.descendants(matching: .any).matching(\n-            NSPredicate(format: \"label CONTAINS %@ AND label CONTAINS %@\", \"使い切り日:\", \"元の賞味期限:\")\n-        )\n+        let historyRows = app.buttons.matching(identifier: \"history-item-link\")\n         let withoutExpiration = historyRow(in: historyRows, name: name, consumedOn: selectedDate, expiration: \"未設定\")\n         XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n-        // 行と外側のセルが同じラベルを公開しても、1つの表示として扱う。\n-        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\\.label)).count, 1)\n+        XCTAssertEqual(historyRows.count, 1)\n \n         app.tabBars.buttons[\"在庫\"].tap()\n         XCTAssertTrue(inventory.appears(within: 5))\n@@ -385,13 +383,50 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         )\n         XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n         XCTAssertTrue(withExpiration.appears(within: 5), app.debugDescription)\n-        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\\.label)).count, 2)\n+        XCTAssertEqual(historyRows.count, 2)\n         let newerFrame = withoutExpiration.frame\n         let olderFrame = withExpiration.frame\n         XCTAssertFalse(newerFrame.isEmpty)\n         XCTAssertFalse(olderFrame.isEmpty)\n         // 後から保存した個体の方が、使い切り日が古いので下に来る。\n         XCTAssertLessThan(newerFrame.minY, olderFrame.minY)\n+\n+        let historyDetail = app.navigationBars[\"使い切り詳細\"]\n+        withExpiration.tap()\n+        XCTAssertTrue(historyDetail.appears(within: 5))\n+        assertHistoryDetail(name: name, type: type, dates: olderDate, in: app)\n+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: \"identifier BEGINSWITH %@\", \"item-detail-\")).count, 0)\n+        let restore = app.buttons.matching(\n+            NSPredicate(format: \"(label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS %@\", \"在庫\", \"使用中\", \"戻\")\n+        )\n+        XCTAssertEqual(restore.count, 0)\n+\n+        let editedName = \"Roasted Oil\"\n+        let editedType = \"Cooking Oil\"\n+        app.tabBars.buttons[\"商品\"].tap()\n+        openEditing(in: app)\n+        try enterProduct(name: editedName, type: editedType, in: app)\n+        app.buttons[\"product-form-save\"].tap()\n+        assertDetail(name: editedName, type: editedType, in: app)\n+\n+        // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。\n+        historyTab.tap()\n+        XCTAssertTrue(historyDetail.appears(within: 5))\n+        assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)\n+        historyDetail.buttons[\"使い切り履歴\"].tap()\n+        XCTAssertTrue(historyList.appears(within: 5))\n+        XCTAssertFalse(withExpiration.exists)\n+        let renamedWithExpiration = historyRow(\n+            in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n+        )\n+        XCTAssertTrue(renamedWithExpiration.appears(within: 5), app.debugDescription)\n+        let renamedWithoutExpiration = historyRow(\n+            in: historyRows, name: editedName, consumedOn: selectedDate, expiration: \"未設定\"\n+        )\n+        XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)\n+        renamedWithoutExpiration.tap()\n+        XCTAssertTrue(historyDetail.appears(within: 5))\n+        assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, \"未設定\"), in: app)\n     }\n \n     @MainActor\n@@ -505,7 +540,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n     @MainActor\n     private func consumeDatedSibling(\n         in app: XCUIApplication, consumedYear: Int\n-    ) throws -> (consumedDate: String, expiration: String) {\n+    ) throws -> (openingDate: String, consumedDate: String, expiration: String) {\n         let expirationRow = app.descendants(matching: .any).matching(identifier: \"item-detail-expiration\").firstMatch\n         XCTAssertTrue(expirationRow.appears(within: 5), app.debugDescription)\n         let expirationPrefix = \"賞味期限、\"\n@@ -518,6 +553,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         let openingButton = app.buttons[\"item-detail-open\"]\n         let initialOpeningYear = try presentDateSheet(with: openingButton, preview: openingPreview, in: app)\n         selectYear(consumedYear - 2, from: initialOpeningYear, preview: openingPreview, in: app)\n+        let openingDate = try recordedDate(from: openingPreview)\n         let openConfirm = app.buttons[\"item-open-confirm\"]\n         openConfirm.tap()\n         XCTAssertTrue(openConfirm.disappears(within: 5))\n@@ -531,7 +567,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         let confirm = app.buttons[\"item-consume-confirm\"]\n         confirm.tap()\n         XCTAssertTrue(confirm.disappears(within: 5))\n-        return (consumedDate, String(expiration))\n+        return (openingDate, consumedDate, String(expiration))\n     }\n \n     @MainActor\n@@ -546,6 +582,27 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         ).firstMatch\n     }\n \n+    @MainActor\n+    private func assertHistoryDetail(\n+        name: String, type: String, dates: (openingDate: String, consumedDate: String, expiration: String),\n+        in app: XCUIApplication\n+    ) {\n+        let rows = [\n+            (\"history-detail-status\", \"状態、使い切り\"),\n+            (\"history-detail-opening-date\", \"開封日、\\(dates.openingDate)\"),\n+            (\"history-detail-consumed-date\", \"使い切り日、\\(dates.consumedDate)\"),\n+            (\"history-detail-expiration-date\", \"元の賞味期限、\\(dates.expiration)\"),\n+            (\"history-detail-product-name\", \"商品名、\\(name)\"),\n+            (\"history-detail-product-type\", \"種類、\\(type)\"),\n+        ]\n+        for (identifier, expectedLabel) in rows {\n+            let row = app.descendants(matching: .any).matching(identifier: identifier).firstMatch\n+            XCTAssertTrue(row.appears(within: 5), identifier)\n+            _ = row.satisfies(NSPredicate(format: \"label == %@\", expectedLabel), within: 5)\n+            XCTAssertEqual(row.label, expectedLabel)\n+        }\n+    }\n+\n     @MainActor\n     private func recordedDate(from preview: XCUIElement) throws -> String {\n         let datePrefix = try XCTUnwrap(preview.label.split(separator: \"」\", maxSplits: 1).first)",
+          "patchLines": 130,
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "dependencies": []
+}
