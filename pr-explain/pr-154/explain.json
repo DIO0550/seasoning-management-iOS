@@ -2,7 +2,7 @@
   "version": 1,
   "pr": 154,
   "issue": 69,
-  "sha": "b19fea0522823d1a9ea3e5d75e089e5488cb9df8",
+  "sha": "b272e84fbaba047d487f744744bf89790079dc16",
   "overview": {
     "title": "使い切った1本の詳細を見る",
     "lead": "使い切り履歴から1本を選ぶと、日付と現時点の商品情報を確認できる。在庫の状態は変更しない。",
@@ -125,6 +125,33 @@
           "text": "商品が見つからない場合は商品欄だけを置き換える。"
         }
       ]
+    },
+    {
+      "sha": "b272e84fbaba047d487f744744bf89790079dc16",
+      "phase": "revise",
+      "role": "再起動後と編集後の検証先を履歴画面に統一する。",
+      "why": "旧テストは商品詳細をスクロールして確認用の項目を探していた。再起動直後に操作領域が読めない場合と、編集後に画面上部の名前が見えない場合に失敗した。実際の履歴に表示される日付と商品情報で確認すれば、商品詳細のスクロール位置に依存しない。",
+      "flows": [
+        "history-detail"
+      ],
+      "review": [
+        "再起動後に日付が一致する履歴1件を確認しているか。",
+        "商品編集後に履歴の詳細に戻り、商品情報と個体の日付を検証しているか。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "start": 351,
+          "end": 363,
+          "text": "再起動後に履歴一覧を開き、日付と件数を実際の表示で確認する。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "start": 398,
+          "end": 415,
+          "text": "保存で編集画面が閉じた後、開いていた履歴詳細に戻って商品情報の更新を確かめる。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -144,14 +171,14 @@
         "regression"
       ],
       "why": "同じ商品名の別個体を開く誤りと、商品編集前の値が残る誤りを検出する。",
-      "given": "同じ商品に属し、異なる日付を持つ使い切り個体が2本ある。",
-      "when": "履歴から個体を開き、商品タブで商品名と種類を変更して履歴に戻る。",
-      "then": "新しい商品名と種類を表示し、選んだ個体の日付は変わらない。",
+      "given": "隔離されたストアで、同じ商品の個体が2本あり、そのうち1本を使い切り済みにする。",
+      "when": "再起動直後に履歴を開き、残る在庫も使い切ってから履歴を開く。開いた履歴を残したまま別タブで商品名・種類を変更する。",
+      "then": "再起動後も保存した日付の履歴が1件表示される。編集後は商品名・種類だけが更新され、どちらの個体も自身の日付を表示する。",
       "excerpt": {
         "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
-        "start": 394,
+        "start": 351,
         "end": 429,
-        "text": "        let historyDetail = app.navigationBars[\"使い切り詳細\"]\n        withExpiration.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: name, type: type, dates: olderDate, in: app)\n        XCTAssertEqual(app.buttons.matching(NSPredicate(format: \"identifier BEGINSWITH %@\", \"item-detail-\")).count, 0)\n        let restore = app.buttons.matching(\n            NSPredicate(format: \"(label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS %@\", \"在庫\", \"使用中\", \"戻\")\n        )\n        XCTAssertEqual(restore.count, 0)\n\n        let editedName = \"Roasted Oil\"\n        let editedType = \"Cooking Oil\"\n        app.tabBars.buttons[\"商品\"].tap()\n        openEditing(in: app)\n        try enterProduct(name: editedName, type: editedType, in: app)\n        app.buttons[\"product-form-save\"].tap()\n        assertDetail(name: editedName, type: editedType, in: app)\n\n        // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。\n        historyTab.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)\n        historyDetail.buttons[\"使い切り履歴\"].tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        XCTAssertFalse(withExpiration.exists)\n        let renamedWithExpiration = historyRow(\n            in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n        )\n        XCTAssertTrue(renamedWithExpiration.appears(within: 5), app.debugDescription)\n        let renamedWithoutExpiration = historyRow(\n            in: historyRows, name: editedName, consumedOn: selectedDate, expiration: \"未設定\"\n        )\n        XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)\n        renamedWithoutExpiration.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, \"未設定\"), in: app)"
+        "text": "        app.terminate()\n        app.launch()\n        XCTAssertTrue(productList.appears(within: 5))\n\n        // 再起動後に実際の履歴一覧を開き、保存した日付と件数を確かめる。\n        let historyTab = app.tabBars.buttons[\"履歴\"]\n        let historyList = app.navigationBars[\"使い切り履歴\"]\n        historyTab.tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        let historyRows = app.buttons.matching(identifier: \"history-item-link\")\n        let withoutExpiration = historyRow(in: historyRows, name: name, consumedOn: selectedDate, expiration: \"未設定\")\n        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertEqual(historyRows.count, 1)\n\n        app.tabBars.buttons[\"在庫\"].tap()\n        XCTAssertTrue(inventory.appears(within: 5))\n        XCTAssertTrue(sibling.appears(within: 5))\n        sibling.tap()\n        let olderDate = try consumeDatedSibling(in: app, consumedYear: validYear - 1)\n        XCTAssertTrue(inventory.appears(within: 5))\n        XCTAssertTrue(sibling.disappears(within: 5))\n\n        historyTab.tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        let withExpiration = historyRow(\n            in: historyRows, name: name, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n        )\n        XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertTrue(withExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertEqual(historyRows.count, 2)\n        let newerFrame = withoutExpiration.frame\n        let olderFrame = withExpiration.frame\n        XCTAssertFalse(newerFrame.isEmpty)\n        XCTAssertFalse(olderFrame.isEmpty)\n        // 後から保存した個体の方が、使い切り日が古いので下に来る。\n        XCTAssertLessThan(newerFrame.minY, olderFrame.minY)\n\n        let historyDetail = app.navigationBars[\"使い切り詳細\"]\n        withExpiration.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: name, type: type, dates: olderDate, in: app)\n        XCTAssertEqual(app.buttons.matching(NSPredicate(format: \"identifier BEGINSWITH %@\", \"item-detail-\")).count, 0)\n        let restore = app.buttons.matching(\n            NSPredicate(format: \"(label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS %@\", \"在庫\", \"使用中\", \"戻\")\n        )\n        XCTAssertEqual(restore.count, 0)\n\n        let editedName = \"Roasted Oil\"\n        let editedType = \"Cooking Oil\"\n        app.tabBars.buttons[\"商品\"].tap()\n        XCTAssertTrue(productList.appears(within: 5))\n        let product = productRow(name: name, type: type, in: app)\n        XCTAssertTrue(product.appears(within: 5))\n        XCTAssertTrue(product.satisfies(NSPredicate(format: \"isHittable == true\"), within: 5))\n        product.tap()\n        openEditing(in: app)\n        try enterProduct(name: editedName, type: editedType, in: app)\n        app.buttons[\"product-form-save\"].tap()\n        XCTAssertTrue(app.navigationBars[\"商品編集\"].disappears(within: 5))\n        XCTAssertTrue(app.navigationBars[\"商品詳細\"].appears(within: 5))\n\n        // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。\n        historyTab.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)\n        historyDetail.buttons[\"使い切り履歴\"].tap()\n        XCTAssertTrue(historyList.appears(within: 5))\n        let renamedWithExpiration = historyRow(\n            in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n        )\n        XCTAssertTrue(renamedWithExpiration.appears(within: 5), app.debugDescription)\n        let renamedWithoutExpiration = historyRow(\n            in: historyRows, name: editedName, consumedOn: selectedDate, expiration: \"未設定\"\n        )\n        XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)\n        XCTAssertTrue(withExpiration.disappears(within: 5))\n        renamedWithoutExpiration.tap()\n        XCTAssertTrue(historyDetail.appears(within: 5))\n        assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, \"未設定\"), in: app)"
       },
       "commit": "b19fea0522823d1a9ea3e5d75e089e5488cb9df8",
       "targets": [
