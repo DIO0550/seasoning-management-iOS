@@ -427,6 +427,24 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         renamedWithoutExpiration.tap()
         XCTAssertTrue(historyDetail.appears(within: 5))
         assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, "未設定"), in: app)
+
+        try confirmHistoryDeletion(name: editedName, consumedOn: selectedDate, expiration: "未設定", in: app)
+        XCTAssertTrue(historyList.appears(within: 5))
+        XCTAssertTrue(renamedWithoutExpiration.disappears(within: 5))
+        XCTAssertTrue(renamedWithExpiration.appears(within: 5))
+        XCTAssertEqual(historyRows.count, 1)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(productList.appears(within: 5))
+        XCTAssertTrue(productRow(name: editedName, type: editedType, in: app).appears(within: 5))
+        app.tabBars.buttons["在庫"].tap()
+        XCTAssertTrue(app.staticTexts["在庫はまだありません"].appears(within: 5))
+        historyTab.tap()
+        XCTAssertTrue(historyList.appears(within: 5))
+        XCTAssertTrue(renamedWithExpiration.appears(within: 5))
+        XCTAssertFalse(renamedWithoutExpiration.exists)
+        XCTAssertEqual(historyRows.count, 1)
     }
 
     @MainActor
@@ -601,6 +619,42 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
             _ = row.satisfies(NSPredicate(format: "label == %@", expectedLabel), within: 5)
             XCTAssertEqual(row.label, expectedLabel)
         }
+    }
+
+    @MainActor
+    private func confirmHistoryDeletion(
+        name: String, consumedOn: String, expiration: String, in app: XCUIApplication
+    ) throws {
+        let detail = app.navigationBars["使い切り詳細"]
+        let confirmation = app.alerts["履歴を削除しますか？"]
+        let cancel = confirmation.buttons["キャンセル"].firstMatch
+        let confirm = confirmation.buttons["削除する"].firstMatch
+        let message = "「\(name)」の履歴（使い切り日: \(consumedOn)、元の賞味期限: \(expiration)）を削除します。"
+            + "この操作は取り消せません。"
+
+        try detailElement("history-detail-delete", in: app).tap()
+        XCTAssertTrue(confirmation.appears(within: 5))
+        XCTAssertTrue(confirmation.staticTexts[message].exists)
+        XCTAssertTrue(cancel.appears(within: 5))
+        cancel.tap()
+        XCTAssertTrue(confirmation.disappears(within: 5))
+        XCTAssertTrue(detail.exists)
+
+        // 取り消したあとも同じ履歴を選び直せ、削除はまだ行われていない。
+        detail.buttons["使い切り履歴"].tap()
+        let historyList = app.navigationBars["使い切り履歴"]
+        XCTAssertTrue(historyList.appears(within: 5))
+        let historyRows = app.buttons.matching(identifier: "history-item-link")
+        let row = historyRow(in: historyRows, name: name, consumedOn: consumedOn, expiration: expiration)
+        XCTAssertTrue(row.appears(within: 5))
+        XCTAssertEqual(historyRows.count, 2)
+        row.tap()
+        XCTAssertTrue(detail.appears(within: 5))
+        try detailElement("history-detail-delete", in: app).tap()
+        XCTAssertTrue(confirmation.appears(within: 5))
+        XCTAssertTrue(confirmation.staticTexts[message].exists)
+        XCTAssertTrue(confirm.appears(within: 5))
+        confirm.tap()
     }
 
     @MainActor
