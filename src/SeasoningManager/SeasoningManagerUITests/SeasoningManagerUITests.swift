@@ -273,13 +273,12 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
     @MainActor
     func testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory() throws {
         let app = makeApplication()
-        app.launchArguments += [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-test-show-stored-consumption-date",
-        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         let name = "Sesame Oil"
         let type = "Oil"
+        let productList = app.navigationBars["商品一覧"]
         app.launch()
-        XCTAssertTrue(app.navigationBars["商品一覧"].appears(within: 5))
+        XCTAssertTrue(productList.appears(within: 5))
         app.tabBars.buttons["在庫"].tap()
         app.buttons["inventory-empty-add"].tap()
         app.buttons["item-form-register-product"].tap()
@@ -310,6 +309,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         let initialOpeningYear = try presentDateSheet(with: open, preview: openingPreview, in: app)
         let openingYear = initialOpeningYear - 2
         selectYear(openingYear, from: initialOpeningYear, preview: openingPreview, in: app)
+        let openingDate = try recordedDate(from: openingPreview)
         let openConfirm = app.buttons["item-open-confirm"]
         openConfirm.tap()
         XCTAssertTrue(openConfirm.disappears(within: 5))
@@ -350,25 +350,17 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        let product = productRow(name: name, type: type, unopened: 1, in: app)
-        XCTAssertTrue(product.appears(within: 5))
-        product.tap()
-        let history = try detailElement("product-detail-history", in: app)
-        XCTAssertEqual(history.label, "使い切り履歴、1件")
-        let storedDate = try detailElement("ui-test-stored-consumption-date", in: app)
-        XCTAssertEqual(storedDate.label, selectedDate)
+        XCTAssertTrue(productList.appears(within: 5))
 
+        // 再起動後に実際の履歴一覧を開き、保存した日付と件数を確かめる。
         let historyTab = app.tabBars.buttons["履歴"]
         let historyList = app.navigationBars["使い切り履歴"]
         historyTab.tap()
         XCTAssertTrue(historyList.appears(within: 5))
-        let historyRows = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "使い切り日:", "元の賞味期限:")
-        )
+        let historyRows = app.buttons.matching(identifier: "history-item-link")
         let withoutExpiration = historyRow(in: historyRows, name: name, consumedOn: selectedDate, expiration: "未設定")
         XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)
-        // 行と外側のセルが同じラベルを公開しても、1つの表示として扱う。
-        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\.label)).count, 1)
+        XCTAssertEqual(historyRows.count, 1)
 
         app.tabBars.buttons["在庫"].tap()
         XCTAssertTrue(inventory.appears(within: 5))
@@ -385,13 +377,56 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         )
         XCTAssertTrue(withoutExpiration.appears(within: 5), app.debugDescription)
         XCTAssertTrue(withExpiration.appears(within: 5), app.debugDescription)
-        XCTAssertEqual(Set(historyRows.allElementsBoundByIndex.map(\.label)).count, 2)
+        XCTAssertEqual(historyRows.count, 2)
         let newerFrame = withoutExpiration.frame
         let olderFrame = withExpiration.frame
         XCTAssertFalse(newerFrame.isEmpty)
         XCTAssertFalse(olderFrame.isEmpty)
         // 後から保存した個体の方が、使い切り日が古いので下に来る。
         XCTAssertLessThan(newerFrame.minY, olderFrame.minY)
+
+        let historyDetail = app.navigationBars["使い切り詳細"]
+        withExpiration.tap()
+        XCTAssertTrue(historyDetail.appears(within: 5))
+        assertHistoryDetail(name: name, type: type, dates: olderDate, in: app)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "item-detail-")).count, 0)
+        let restore = app.buttons.matching(
+            NSPredicate(format: "(label CONTAINS %@ OR label CONTAINS %@) AND label CONTAINS %@", "在庫", "使用中", "戻")
+        )
+        XCTAssertEqual(restore.count, 0)
+
+        let editedName = "Roasted Oil"
+        let editedType = "Cooking Oil"
+        app.tabBars.buttons["商品"].tap()
+        XCTAssertTrue(productList.appears(within: 5))
+        let product = productRow(name: name, type: type, in: app)
+        XCTAssertTrue(product.appears(within: 5))
+        XCTAssertTrue(product.satisfies(NSPredicate(format: "isHittable == true"), within: 5))
+        product.tap()
+        openEditing(in: app)
+        try enterProduct(name: editedName, type: editedType, in: app)
+        app.buttons["product-form-save"].tap()
+        XCTAssertTrue(app.navigationBars["商品編集"].disappears(within: 5))
+        XCTAssertTrue(app.navigationBars["商品詳細"].appears(within: 5))
+
+        // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。
+        historyTab.tap()
+        XCTAssertTrue(historyDetail.appears(within: 5))
+        assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)
+        historyDetail.buttons["使い切り履歴"].tap()
+        XCTAssertTrue(historyList.appears(within: 5))
+        let renamedWithExpiration = historyRow(
+            in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration
+        )
+        XCTAssertTrue(renamedWithExpiration.appears(within: 5), app.debugDescription)
+        let renamedWithoutExpiration = historyRow(
+            in: historyRows, name: editedName, consumedOn: selectedDate, expiration: "未設定"
+        )
+        XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)
+        XCTAssertTrue(withExpiration.disappears(within: 5))
+        renamedWithoutExpiration.tap()
+        XCTAssertTrue(historyDetail.appears(within: 5))
+        assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, "未設定"), in: app)
     }
 
     @MainActor
@@ -505,7 +540,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
     @MainActor
     private func consumeDatedSibling(
         in app: XCUIApplication, consumedYear: Int
-    ) throws -> (consumedDate: String, expiration: String) {
+    ) throws -> (openingDate: String, consumedDate: String, expiration: String) {
         let expirationRow = app.descendants(matching: .any).matching(identifier: "item-detail-expiration").firstMatch
         XCTAssertTrue(expirationRow.appears(within: 5), app.debugDescription)
         let expirationPrefix = "賞味期限、"
@@ -518,6 +553,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         let openingButton = app.buttons["item-detail-open"]
         let initialOpeningYear = try presentDateSheet(with: openingButton, preview: openingPreview, in: app)
         selectYear(consumedYear - 2, from: initialOpeningYear, preview: openingPreview, in: app)
+        let openingDate = try recordedDate(from: openingPreview)
         let openConfirm = app.buttons["item-open-confirm"]
         openConfirm.tap()
         XCTAssertTrue(openConfirm.disappears(within: 5))
@@ -531,7 +567,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         let confirm = app.buttons["item-consume-confirm"]
         confirm.tap()
         XCTAssertTrue(confirm.disappears(within: 5))
-        return (consumedDate, String(expiration))
+        return (openingDate, consumedDate, String(expiration))
     }
 
     @MainActor
@@ -544,6 +580,27 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
                 name, "使い切り日: \(consumedOn)", "元の賞味期限: \(expiration)"
             )
         ).firstMatch
+    }
+
+    @MainActor
+    private func assertHistoryDetail(
+        name: String, type: String, dates: (openingDate: String, consumedDate: String, expiration: String),
+        in app: XCUIApplication
+    ) {
+        let rows = [
+            ("history-detail-status", "状態、使い切り"),
+            ("history-detail-opening-date", "開封日、\(dates.openingDate)"),
+            ("history-detail-consumed-date", "使い切り日、\(dates.consumedDate)"),
+            ("history-detail-expiration-date", "元の賞味期限、\(dates.expiration)"),
+            ("history-detail-product-name", "商品名、\(name)"),
+            ("history-detail-product-type", "種類、\(type)"),
+        ]
+        for (identifier, expectedLabel) in rows {
+            let row = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+            XCTAssertTrue(row.appears(within: 5), identifier)
+            _ = row.satisfies(NSPredicate(format: "label == %@", expectedLabel), within: 5)
+            XCTAssertEqual(row.label, expectedLabel)
+        }
     }
 
     @MainActor
