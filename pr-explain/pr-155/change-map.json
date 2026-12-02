@@ -1,0 +1,78 @@
+{
+  "version": 2,
+  "pr": 155,
+  "headBranch": "codex/issue-70-history-deletion",
+  "baseBranch": "master",
+  "mergeBase": "7f748a44b5951ce3772252b6d873d4343a9929c7",
+  "head": "82d884f38f14e4f1bb6d6b0261c42a20ce12eda6",
+  "groups": [
+    {
+      "label": "UI テスト",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 54,
+          "deletions": 0,
+          "changed": true,
+          "target": null
+        }
+      ]
+    },
+    {
+      "label": "アプリ(その他)",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 57,
+          "deletions": 1,
+          "changed": true,
+          "target": null
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [],
+    "removed": [],
+    "files": [
+      "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift"
+    ]
+  },
+  "commits": [
+    {
+      "sha": "82d884f38f14e4f1bb6d6b0261c42a20ce12eda6",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-02T23:43:01+09:00",
+      "subject": "Add confirmed deletion to consumed item history (#70)",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 57,
+          "deletions": 1,
+          "patch": "@@ -4,8 +4,12 @@ import SwiftUI\n \n struct HistoryDetailView: View {\n     @Environment(\\.calendar) private var calendar\n+    @Environment(\\.dismiss) private var dismiss\n     @Environment(\\.locale) private var locale\n+    @Environment(\\.modelContext) private var modelContext\n     @Query private var items: [Item]\n+    @State private var showsDeletionConfirmation = false\n+    @State private var deletionError: String?\n \n     private let modelID: PersistentIdentifier\n \n@@ -32,12 +36,13 @@ struct HistoryDetailView: View {\n     }\n \n     var body: some View {\n+        let item = selectedItem\n         let fetchErrorMessage = _items.fetchError.map {\n             \"\\($0.localizedDescription) 履歴一覧に戻って、もう一度選んでください。\"\n         }\n \n         Group {\n-            if let item = selectedItem {\n+            if let item {\n                 details(for: item, fetchErrorMessage: fetchErrorMessage)\n             } else if let fetchErrorMessage {\n                 ContentUnavailableView(\n@@ -55,6 +60,17 @@ struct HistoryDetailView: View {\n         }\n         .navigationTitle(\"使い切り詳細\")\n         .navigationBarTitleDisplayMode(.inline)\n+        .alert(\n+            \"履歴を削除しますか？\", isPresented: $showsDeletionConfirmation, presenting: item.map(deletionMessage)\n+        ) { _ in\n+            Button(\"削除する\", role: .destructive) {\n+                deleteHistory()\n+            }\n+\n+            Button(\"キャンセル\", role: .cancel) {}\n+        } message: { message in\n+            Text(message)\n+        }\n     }\n \n     private func details(for item: Item, fetchErrorMessage: String?) -> some View {\n@@ -86,6 +102,46 @@ struct HistoryDetailView: View {\n                         .foregroundStyle(.secondary)\n                 }\n             }\n+\n+            Section {\n+                if let deletionError {\n+                    Text(deletionError)\n+                        .foregroundStyle(.red)\n+                }\n+\n+                Button(\"履歴を削除\", role: .destructive) {\n+                    deletionError = nil\n+                    showsDeletionConfirmation = true\n+                }\n+                .accessibilityIdentifier(\"history-detail-delete\")\n+                .disabled(fetchErrorMessage != nil)\n+            }\n+        }\n+    }\n+\n+    private func deletionMessage(for item: Item) -> String {\n+        let name = InventoryProductLabels(product: item.product).name\n+        let consumed = dateText(item.consumedDate)\n+        let expiration = dateText(item.expirationDate)\n+        return \"「\\(name)」の履歴（使い切り日: \\(consumed)、元の賞味期限: \\(expiration)）を削除します。この操作は取り消せません。\"\n+    }\n+\n+    private func deleteHistory() {\n+        // 確認を表示した時点のモデルではなく、確定時に同じ履歴を選び直す。\n+        guard _items.fetchError == nil, let item = selectedItem, item.modelContext === modelContext else {\n+            deletionError = \"削除できる履歴が見つかりません。履歴一覧から選び直してください。\"\n+            return\n+        }\n+\n+        switch ItemActions(context: modelContext).delete(item, confirmed: true) {\n+        case .success:\n+            dismiss()\n+        case .failure(.pendingChanges):\n+            deletionError = \"ほかの変更の保存が終わってから、もう一度削除してください。\"\n+        case .failure(.persistence):\n+            deletionError = \"履歴の削除を保存できませんでした。もう一度削除してください。\"\n+        case .failure:\n+            deletionError = \"履歴を削除できませんでした。履歴一覧から選び直してください。\"\n         }\n     }\n ",
+          "patchLines": 93,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerUITests/SeasoningManagerUITests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 54,
+          "deletions": 0,
+          "patch": "@@ -427,6 +427,24 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         renamedWithoutExpiration.tap()\n         XCTAssertTrue(historyDetail.appears(within: 5))\n         assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, \"未設定\"), in: app)\n+\n+        try confirmHistoryDeletion(name: editedName, consumedOn: selectedDate, expiration: \"未設定\", in: app)\n+        XCTAssertTrue(historyList.appears(within: 5))\n+        XCTAssertTrue(renamedWithoutExpiration.disappears(within: 5))\n+        XCTAssertTrue(renamedWithExpiration.appears(within: 5))\n+        XCTAssertEqual(historyRows.count, 1)\n+\n+        app.terminate()\n+        app.launch()\n+        XCTAssertTrue(productList.appears(within: 5))\n+        XCTAssertTrue(productRow(name: editedName, type: editedType, in: app).appears(within: 5))\n+        app.tabBars.buttons[\"在庫\"].tap()\n+        XCTAssertTrue(app.staticTexts[\"在庫はまだありません\"].appears(within: 5))\n+        historyTab.tap()\n+        XCTAssertTrue(historyList.appears(within: 5))\n+        XCTAssertTrue(renamedWithExpiration.appears(within: 5))\n+        XCTAssertFalse(renamedWithoutExpiration.exists)\n+        XCTAssertEqual(historyRows.count, 1)\n     }\n \n     @MainActor\n@@ -603,6 +621,42 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         }\n     }\n \n+    @MainActor\n+    private func confirmHistoryDeletion(\n+        name: String, consumedOn: String, expiration: String, in app: XCUIApplication\n+    ) throws {\n+        let detail = app.navigationBars[\"使い切り詳細\"]\n+        let confirmation = app.alerts[\"履歴を削除しますか？\"]\n+        let cancel = confirmation.buttons[\"キャンセル\"].firstMatch\n+        let confirm = confirmation.buttons[\"削除する\"].firstMatch\n+        let message = \"「\\(name)」の履歴（使い切り日: \\(consumedOn)、元の賞味期限: \\(expiration)）を削除します。\"\n+            + \"この操作は取り消せません。\"\n+\n+        try detailElement(\"history-detail-delete\", in: app).tap()\n+        XCTAssertTrue(confirmation.appears(within: 5))\n+        XCTAssertTrue(confirmation.staticTexts[message].exists)\n+        XCTAssertTrue(cancel.appears(within: 5))\n+        cancel.tap()\n+        XCTAssertTrue(confirmation.disappears(within: 5))\n+        XCTAssertTrue(detail.exists)\n+\n+        // 取り消したあとも同じ履歴を選び直せ、削除はまだ行われていない。\n+        detail.buttons[\"使い切り履歴\"].tap()\n+        let historyList = app.navigationBars[\"使い切り履歴\"]\n+        XCTAssertTrue(historyList.appears(within: 5))\n+        let historyRows = app.buttons.matching(identifier: \"history-item-link\")\n+        let row = historyRow(in: historyRows, name: name, consumedOn: consumedOn, expiration: expiration)\n+        XCTAssertTrue(row.appears(within: 5))\n+        XCTAssertEqual(historyRows.count, 2)\n+        row.tap()\n+        XCTAssertTrue(detail.appears(within: 5))\n+        try detailElement(\"history-detail-delete\", in: app).tap()\n+        XCTAssertTrue(confirmation.appears(within: 5))\n+        XCTAssertTrue(confirmation.staticTexts[message].exists)\n+        XCTAssertTrue(confirm.appears(within: 5))\n+        confirm.tap()\n+    }\n+\n     @MainActor\n     private func recordedDate(from preview: XCUIElement) throws -> String {\n         let datePrefix = try XCTUnwrap(preview.label.split(separator: \"」\", maxSplits: 1).first)",
+          "patchLines": 68,
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "dependencies": []
+}
