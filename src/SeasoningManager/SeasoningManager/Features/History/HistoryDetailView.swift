@@ -17,9 +17,17 @@ struct HistoryDetailView: View {
     }
 
     private var selectedItem: Item? {
-        // 同じ個体IDを持つ別のモデルがあっても、一覧で選んだ1本だけを表示する。
         items.first { item in
-            !item.isDeleted && item.modelContext != nil && item.persistentModelID == modelID && item.status == .consumed
+            guard !item.isDeleted, item.modelContext != nil else {
+                return false
+            }
+
+            // 同じ個体IDを持つ別のモデルがあっても、一覧で選んだ1本だけを表示する。
+            guard item.persistentModelID == modelID else {
+                return false
+            }
+
+            return item.status == .consumed
         }
     }
 
