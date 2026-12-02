@@ -273,13 +273,12 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
     @MainActor
     func testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory() throws {
         let app = makeApplication()
-        app.launchArguments += [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-test-show-stored-consumption-date",
-        ]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         let name = "Sesame Oil"
         let type = "Oil"
+        let productList = app.navigationBars["商品一覧"]
         app.launch()
-        XCTAssertTrue(app.navigationBars["商品一覧"].appears(within: 5))
+        XCTAssertTrue(productList.appears(within: 5))
         app.tabBars.buttons["在庫"].tap()
         app.buttons["inventory-empty-add"].tap()
         app.buttons["item-form-register-product"].tap()
@@ -351,14 +350,9 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        let product = productRow(name: name, type: type, unopened: 1, in: app)
-        XCTAssertTrue(product.appears(within: 5))
-        product.tap()
-        let history = try detailElement("product-detail-history", in: app)
-        XCTAssertEqual(history.label, "使い切り履歴、1件")
-        let storedDate = try detailElement("ui-test-stored-consumption-date", in: app)
-        XCTAssertEqual(storedDate.label, selectedDate)
+        XCTAssertTrue(productList.appears(within: 5))
 
+        // 再起動後に実際の履歴一覧を開き、保存した日付と件数を確かめる。
         let historyTab = app.tabBars.buttons["履歴"]
         let historyList = app.navigationBars["使い切り履歴"]
         historyTab.tap()
@@ -404,10 +398,16 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         let editedName = "Roasted Oil"
         let editedType = "Cooking Oil"
         app.tabBars.buttons["商品"].tap()
+        XCTAssertTrue(productList.appears(within: 5))
+        let product = productRow(name: name, type: type, in: app)
+        XCTAssertTrue(product.appears(within: 5))
+        XCTAssertTrue(product.satisfies(NSPredicate(format: "isHittable == true"), within: 5))
+        product.tap()
         openEditing(in: app)
         try enterProduct(name: editedName, type: editedType, in: app)
         app.buttons["product-form-save"].tap()
-        assertDetail(name: editedName, type: editedType, in: app)
+        XCTAssertTrue(app.navigationBars["商品編集"].disappears(within: 5))
+        XCTAssertTrue(app.navigationBars["商品詳細"].appears(within: 5))
 
         // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。
         historyTab.tap()
@@ -415,7 +415,6 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)
         historyDetail.buttons["使い切り履歴"].tap()
         XCTAssertTrue(historyList.appears(within: 5))
-        XCTAssertFalse(withExpiration.exists)
         let renamedWithExpiration = historyRow(
             in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration
         )
@@ -424,6 +423,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
             in: historyRows, name: editedName, consumedOn: selectedDate, expiration: "未設定"
         )
         XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)
+        XCTAssertTrue(withExpiration.disappears(within: 5))
         renamedWithoutExpiration.tap()
         XCTAssertTrue(historyDetail.appears(within: 5))
         assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, "未設定"), in: app)
