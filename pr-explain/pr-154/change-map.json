@@ -4,7 +4,7 @@
   "headBranch": "codex/issue-69-history-detail",
   "baseBranch": "master",
   "mergeBase": "5d137f9549c8bbf3a242acf9543e6346abc0a005",
-  "head": "b272e84fbaba047d487f744744bf89790079dc16",
+  "head": "382a64e98e784649dd68fd133d31f0841cfc0733",
   "groups": [
     {
       "label": "UI テスト",
@@ -27,7 +27,7 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 132,
+          "additions": 140,
           "deletions": 0,
           "changed": true,
           "target": null
@@ -108,6 +108,26 @@
           "deletions": 13,
           "patch": "@@ -273,13 +273,12 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n     @MainActor\n     func testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory() throws {\n         let app = makeApplication()\n-        app.launchArguments += [\n-            \"-AppleLanguages\", \"(en)\", \"-AppleLocale\", \"en_US\", \"--ui-test-show-stored-consumption-date\",\n-        ]\n+        app.launchArguments += [\"-AppleLanguages\", \"(en)\", \"-AppleLocale\", \"en_US\"]\n         let name = \"Sesame Oil\"\n         let type = \"Oil\"\n+        let productList = app.navigationBars[\"商品一覧\"]\n         app.launch()\n-        XCTAssertTrue(app.navigationBars[\"商品一覧\"].appears(within: 5))\n+        XCTAssertTrue(productList.appears(within: 5))\n         app.tabBars.buttons[\"在庫\"].tap()\n         app.buttons[\"inventory-empty-add\"].tap()\n         app.buttons[\"item-form-register-product\"].tap()\n@@ -351,14 +350,9 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n \n         app.terminate()\n         app.launch()\n-        let product = productRow(name: name, type: type, unopened: 1, in: app)\n-        XCTAssertTrue(product.appears(within: 5))\n-        product.tap()\n-        let history = try detailElement(\"product-detail-history\", in: app)\n-        XCTAssertEqual(history.label, \"使い切り履歴、1件\")\n-        let storedDate = try detailElement(\"ui-test-stored-consumption-date\", in: app)\n-        XCTAssertEqual(storedDate.label, selectedDate)\n+        XCTAssertTrue(productList.appears(within: 5))\n \n+        // 再起動後に実際の履歴一覧を開き、保存した日付と件数を確かめる。\n         let historyTab = app.tabBars.buttons[\"履歴\"]\n         let historyList = app.navigationBars[\"使い切り履歴\"]\n         historyTab.tap()\n@@ -404,10 +398,16 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         let editedName = \"Roasted Oil\"\n         let editedType = \"Cooking Oil\"\n         app.tabBars.buttons[\"商品\"].tap()\n+        XCTAssertTrue(productList.appears(within: 5))\n+        let product = productRow(name: name, type: type, in: app)\n+        XCTAssertTrue(product.appears(within: 5))\n+        XCTAssertTrue(product.satisfies(NSPredicate(format: \"isHittable == true\"), within: 5))\n+        product.tap()\n         openEditing(in: app)\n         try enterProduct(name: editedName, type: editedType, in: app)\n         app.buttons[\"product-form-save\"].tap()\n-        assertDetail(name: editedName, type: editedType, in: app)\n+        XCTAssertTrue(app.navigationBars[\"商品編集\"].disappears(within: 5))\n+        XCTAssertTrue(app.navigationBars[\"商品詳細\"].appears(within: 5))\n \n         // 再起動も行の選び直しもせず、表示中だった詳細が最新版へ変わることを確認する。\n         historyTab.tap()\n@@ -415,7 +415,6 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n         assertHistoryDetail(name: editedName, type: editedType, dates: olderDate, in: app)\n         historyDetail.buttons[\"使い切り履歴\"].tap()\n         XCTAssertTrue(historyList.appears(within: 5))\n-        XCTAssertFalse(withExpiration.exists)\n         let renamedWithExpiration = historyRow(\n             in: historyRows, name: editedName, consumedOn: olderDate.consumedDate, expiration: olderDate.expiration\n         )\n@@ -424,6 +423,7 @@ final class SeasoningManagerInventoryUITests: XCTestCase {\n             in: historyRows, name: editedName, consumedOn: selectedDate, expiration: \"未設定\"\n         )\n         XCTAssertTrue(renamedWithoutExpiration.appears(within: 5), app.debugDescription)\n+        XCTAssertTrue(withExpiration.disappears(within: 5))\n         renamedWithoutExpiration.tap()\n         XCTAssertTrue(historyDetail.appears(within: 5))\n         assertHistoryDetail(name: editedName, type: editedType, dates: (openingDate, selectedDate, \"未設定\"), in: app)",
           "patchLines": 68,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "382a64e98e784649dd68fd133d31f0841cfc0733",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-02T23:26:05+09:00",
+      "subject": "Clarify history item selection guards",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/History/HistoryDetailView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 10,
+          "deletions": 2,
+          "patch": "@@ -17,9 +17,17 @@ struct HistoryDetailView: View {\n     }\n \n     private var selectedItem: Item? {\n-        // 同じ個体IDを持つ別のモデルがあっても、一覧で選んだ1本だけを表示する。\n         items.first { item in\n-            !item.isDeleted && item.modelContext != nil && item.persistentModelID == modelID && item.status == .consumed\n+            guard !item.isDeleted, item.modelContext != nil else {\n+                return false\n+            }\n+\n+            // 同じ個体IDを持つ別のモデルがあっても、一覧で選んだ1本だけを表示する。\n+            guard item.persistentModelID == modelID else {\n+                return false\n+            }\n+\n+            return item.status == .consumed\n         }\n     }\n ",
+          "patchLines": 20,
           "truncated": false
         }
       ]
