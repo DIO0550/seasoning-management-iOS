@@ -10,6 +10,9 @@ struct HistoryDetailView: View {
     @Query private var items: [Item]
     @State private var showsDeletionConfirmation = false
     @State private var deletionError: String?
+    #if DEBUG
+        @State private var failsNextDeletionSave: Bool
+    #endif
 
     private let modelID: PersistentIdentifier
 
@@ -18,6 +21,9 @@ struct HistoryDetailView: View {
         descriptor.includePendingChanges = false
         _items = Query(descriptor)
         self.modelID = modelID
+        #if DEBUG
+            _failsNextDeletionSave = State(initialValue: Self.requestsDeletionSaveFailure)
+        #endif
     }
 
     private var selectedItem: Item? {
@@ -107,6 +113,7 @@ struct HistoryDetailView: View {
                 if let deletionError {
                     Text(deletionError)
                         .foregroundStyle(.red)
+                        .accessibilityIdentifier("history-detail-delete-error")
                 }
 
                 Button("履歴を削除", role: .destructive) {
@@ -133,7 +140,7 @@ struct HistoryDetailView: View {
             return
         }
 
-        switch ItemActions(context: modelContext).delete(item, confirmed: true) {
+        switch deletionActions.delete(item, confirmed: true) {
         case .success:
             dismiss()
         case .failure(.pendingChanges):
@@ -144,6 +151,38 @@ struct HistoryDetailView: View {
             deletionError = "履歴を削除できませんでした。履歴一覧から選び直してください。"
         }
     }
+
+    private var deletionActions: ItemActions {
+        #if DEBUG
+            if failsNextDeletionSave {
+                return ItemActions(context: modelContext) { _ in
+                    // 削除を保留状態にした後、保存前に一度だけ失敗させてロールバックを通す。
+                    failsNextDeletionSave = false
+                    return .failure(DeletionUITestError.saveFailed)
+                }
+            }
+        #endif
+
+        return ItemActions(context: modelContext)
+    }
+
+    #if DEBUG
+        private nonisolated enum DeletionUITestError: Error {
+            case saveFailed
+        }
+
+        private static var requestsDeletionSaveFailure: Bool {
+            let arguments = ProcessInfo.processInfo.arguments
+            guard arguments.contains("--ui-test-fail-first-history-deletion-save"),
+                let storeIndex = arguments.firstIndex(of: "--ui-test-store-id"),
+                arguments.indices.contains(storeIndex + 1)
+            else {
+                return false
+            }
+
+            return UUID(uuidString: arguments[storeIndex + 1]) != nil
+        }
+    #endif
 
     @ViewBuilder
     private func productSections(_ detail: ProductDetailContent) -> some View {

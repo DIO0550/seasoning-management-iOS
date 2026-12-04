@@ -273,7 +273,9 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
     @MainActor
     func testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory() throws {
         let app = makeApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += [
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "--ui-test-fail-first-history-deletion-save",
+        ]
         let name = "Sesame Oil"
         let type = "Oil"
         let productList = app.navigationBars["商品一覧"]
@@ -629,7 +631,8 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         let confirmation = app.alerts["履歴を削除しますか？"]
         let cancel = confirmation.buttons["キャンセル"].firstMatch
         let confirm = confirmation.buttons["削除する"].firstMatch
-        let message = "「\(name)」の履歴（使い切り日: \(consumedOn)、元の賞味期限: \(expiration)）を削除します。"
+        let message =
+            "「\(name)」の履歴（使い切り日: \(consumedOn)、元の賞味期限: \(expiration)）を削除します。"
             + "この操作は取り消せません。"
 
         try detailElement("history-detail-delete", in: app).tap()
@@ -650,6 +653,19 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertEqual(historyRows.count, 2)
         row.tap()
         XCTAssertTrue(detail.appears(within: 5))
+        try detailElement("history-detail-delete", in: app).tap()
+        XCTAssertTrue(confirmation.appears(within: 5))
+        XCTAssertTrue(confirmation.staticTexts[message].exists)
+        XCTAssertTrue(confirm.appears(within: 5))
+        confirm.tap()
+
+        // 保存失敗後も詳細に留まり、一覧で選び直さずに同じ履歴を削除できる。
+        XCTAssertTrue(confirmation.disappears(within: 5))
+        XCTAssertTrue(detail.appears(within: 5))
+        let error = app.staticTexts["history-detail-delete-error"]
+        XCTAssertTrue(error.appears(within: 5))
+        XCTAssertEqual(error.label, "履歴の削除を保存できませんでした。もう一度削除してください。")
+
         try detailElement("history-detail-delete", in: app).tap()
         XCTAssertTrue(confirmation.appears(within: 5))
         XCTAssertTrue(confirmation.staticTexts[message].exists)
