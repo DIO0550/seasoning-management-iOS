@@ -1,8 +1,12 @@
 import AVFoundation
+import CoreFoundation
+import CoreTransferable
 import Foundation
+import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 @MainActor
 struct ScanSourceView: View {
@@ -186,13 +190,13 @@ struct ScanSourceView: View {
         pendingTask = Task {
             do {
                 try Task.checkCancellation()
-                let data = try await photo.loadTransferable(type: Data.self)
+                let importedPhoto = try await photo.loadTransferable(type: ScanPhotoFile.self)
                 guard !Task.isCancelled else {
                     return
                 }
 
                 pendingTask = nil
-                guard let data, let image = UIImage(data: data) else {
+                guard let importedPhoto, let image = UIImage(data: importedPhoto.data) else {
                     showPhotoLoadFailure()
                     return
                 }
@@ -204,13 +208,14 @@ struct ScanSourceView: View {
                 }
 
                 pendingTask = nil
-                showPhotoLoadFailure()
+                showPhotoLoadFailure(reason: error as? ScanPhotoFile.ImportError)
             }
         }
     }
 
-    private func showPhotoLoadFailure() {
-        message = "写真を読み込めませんでした。もう一度選ぶか、手入力に戻ってください。"
+    private func showPhotoLoadFailure(reason: ScanPhotoFile.ImportError? = nil) {
+        let explanation = reason == .tooLarge ? "写真の容量または画素数が大きすぎます。" : "写真を読み込めませんでした。"
+        message = "\(explanation) 別の写真を選ぶか、手入力に戻ってください。"
         phase = .choosingSource
     }
 
@@ -238,6 +243,71 @@ struct ScanSourceView: View {
     private func finish(with image: UIImage) {
         phase = .finished
         onImageSelected(image)
+    }
+}
+
+private nonisolated struct ScanPhotoFile: Transferable, Sendable {
+    enum ImportError: Error {
+        case invalidImage
+        case tooLarge
+    }
+
+    private static let maximumFileSize = 32 * 1024 * 1024
+    private static let maximumPixelCount = 50_000_000
+
+    let data: Data
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            try Task.checkCancellation()
+            // 一時ファイルは取得処理の中でだけ開き、検証済みの画像データだけを返す。
+            return try ScanPhotoFile(fileURL: received.file)
+        }
+    }
+
+    private init(fileURL: URL) throws {
+        let values = try fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard values.isRegularFile == true, let fileSize = values.fileSize, fileSize > 0 else {
+            throw ImportError.invalidImage
+        }
+        guard fileSize <= Self.maximumFileSize else {
+            throw ImportError.tooLarge
+        }
+
+        try Self.validateDimensions(of: fileURL)
+        let file = try FileHandle(forReadingFrom: fileURL)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: fileSize + 1), data.count == fileSize else {
+            throw ImportError.invalidImage
+        }
+
+        self.data = data
+    }
+
+    private static func validateDimensions(of fileURL: URL) throws {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, options) else {
+            throw ImportError.invalidImage
+        }
+
+        try validateDimensions(in: source, at: 0, options: options)
+        let primaryIndex = CGImageSourceGetPrimaryImageIndex(source)
+        if primaryIndex != 0 {
+            try validateDimensions(in: source, at: primaryIndex, options: options)
+        }
+    }
+
+    private static func validateDimensions(in source: CGImageSource, at index: Int, options: CFDictionary) throws {
+        guard
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [String: Any],
+            let width = properties[kCGImagePropertyPixelWidth as String] as? Int, width > 0,
+            let height = properties[kCGImagePropertyPixelHeight as String] as? Int, height > 0
+        else {
+            throw ImportError.invalidImage
+        }
+        guard width <= maximumPixelCount / height else {
+            throw ImportError.tooLarge
+        }
     }
 }
 
