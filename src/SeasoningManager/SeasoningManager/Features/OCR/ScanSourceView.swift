@@ -10,17 +10,11 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct ScanSourceView: View {
-    private enum Phase {
-        case choosingSource
-        case requestingCameraAccess
-        case showingCamera
-        case loadingPhoto
-        case finished
-    }
+    private typealias SourceState = ScanSourceState<PhotosPickerItem, UIImage>
 
     private static let cameraUnavailable = "この端末ではカメラを利用できません。"
 
-    @State private var phase: Phase = .choosingSource
+    @State private var state = SourceState()
     @State private var message: String?
     @State private var pendingTask: Task<Void, Never>?
     @State private var isPhotoPickerPresented = false
@@ -40,7 +34,7 @@ struct ScanSourceView: View {
     }
 
     private var canChooseSource: Bool {
-        phase == .choosingSource && !isPhotoPickerPresented && selectedPhoto == nil
+        state.phase == .choosingSource && !isPhotoPickerPresented && selectedPhoto == nil
     }
 
     var body: some View {
@@ -57,7 +51,7 @@ struct ScanSourceView: View {
                 Text("読み取りたい文字が画像の枠内に収まり、はっきり写るようにしてください。")
             }
 
-            if phase == .loadingPhoto {
+            if state.isLoadingPhoto {
                 ProgressView("写真を読み込み中")
             }
 
@@ -66,7 +60,7 @@ struct ScanSourceView: View {
             }
 
             Button("手入力に戻る", role: .cancel, action: cancel)
-                .disabled(phase == .finished)
+                .disabled(state.phase == .finished)
         }
         .navigationTitle("読み取り画像を選ぶ")
         .photosPicker(isPresented: $isPhotoPickerPresented, selection: $selectedPhoto, matching: .images)
@@ -105,7 +99,7 @@ struct ScanSourceView: View {
     }
 
     private func requestCameraAccess() {
-        phase = .requestingCameraAccess
+        state.requestCameraAccess()
         pendingTask = Task {
             guard !Task.isCancelled else {
                 return
@@ -132,12 +126,14 @@ struct ScanSourceView: View {
             return
         }
 
-        phase = .showingCamera
+        guard state.presentCamera() else {
+            return
+        }
         isCameraPresented = true
     }
 
     private func receiveCameraOutcome(_ outcome: ScanCameraCapture.Outcome) {
-        guard phase == .showingCamera, isCameraPresented else {
+        guard state.phase == .showingCamera, isCameraPresented else {
             return
         }
 
@@ -146,28 +142,28 @@ struct ScanSourceView: View {
     }
 
     private func cameraDidDismiss() {
-        guard phase == .showingCamera else {
+        guard state.phase == .showingCamera else {
             return
         }
 
         let outcome = cameraOutcome
         cameraOutcome = nil
-        phase = .choosingSource
         switch outcome {
         case .captured(let image):
-            finish(with: image)
+            deliver(state.finishCamera(with: image))
         case .unavailable:
             showCameraFallback(Self.cameraUnavailable)
         case .invalidImage:
+            state.returnFromCamera()
             message = "撮影した画像を読み込めませんでした。撮り直すか、別の写真を選んでください。"
         case .cancelled, nil:
-            break
+            state.returnFromCamera()
         }
     }
 
     private func showCameraFallback(_ explanation: String) {
         message = "\(explanation) 写真を選ぶか、手入力に戻ってください。"
-        phase = .choosingSource
+        state.returnFromCamera()
     }
 
     private func presentPhotoPicker() {
@@ -179,70 +175,68 @@ struct ScanSourceView: View {
     }
 
     private func loadSelectedPhoto() {
-        // 選択とピッカーの終了はどちらが先に通知されてもよい。
-        guard phase == .choosingSource, !isPhotoPickerPresented, let photo = selectedPhoto else {
+        guard let request = state.beginPhotoRequest(selection: selectedPhoto, isPickerPresented: isPhotoPickerPresented)
+        else {
             return
         }
 
         selectedPhoto = nil
         message = nil
-        phase = .loadingPhoto
         pendingTask = Task {
             do {
                 try Task.checkCancellation()
-                let importedPhoto = try await photo.loadTransferable(type: ScanPhotoFile.self)
-                guard !Task.isCancelled else {
+                let importedPhoto = try await request.photo.loadTransferable(type: ScanPhotoFile.self)
+                guard !Task.isCancelled, state.isCurrentPhotoRequest(request.id) else {
                     return
                 }
 
-                pendingTask = nil
                 guard let importedPhoto, let image = UIImage(data: importedPhoto.data) else {
-                    showPhotoLoadFailure()
-                    return
-                }
-
-                finish(with: image)
-            } catch {
-                guard !Task.isCancelled else {
+                    showPhotoLoadFailure(requestID: request.id)
                     return
                 }
 
                 pendingTask = nil
-                showPhotoLoadFailure(reason: error as? ScanPhotoFile.ImportError)
+                deliver(state.finishPhotoRequest(request.id, image: image))
+            } catch {
+                showPhotoLoadFailure(requestID: request.id, reason: error as? ScanPhotoFile.ImportError)
             }
         }
     }
 
-    private func showPhotoLoadFailure(reason: ScanPhotoFile.ImportError? = nil) {
-        let explanation = reason == .tooLarge ? "写真の容量または画素数が大きすぎます。" : "写真を読み込めませんでした。"
-        message = "\(explanation) 別の写真を選ぶか、手入力に戻ってください。"
-        phase = .choosingSource
-    }
-
-    private func stopPendingWork() {
-        // カメラの全画面表示でも元の画面は消えるため、撮影の状態には触れない。
-        guard pendingTask != nil else {
+    private func showPhotoLoadFailure(requestID: UUID, reason: ScanPhotoFile.ImportError? = nil) {
+        guard !Task.isCancelled, state.failPhotoRequest(requestID) else {
             return
         }
 
+        pendingTask = nil
+        let explanation = reason == .tooLarge ? "写真の容量または画素数が大きすぎます。" : "写真を読み込めませんでした。"
+        message = "\(explanation) 別の写真を選ぶか、手入力に戻ってください。"
+    }
+
+    private func stopPendingWork() {
+        state.abandonPendingWork()
         pendingTask?.cancel()
         pendingTask = nil
-        phase = .choosingSource
     }
 
     private func cancel() {
-        guard phase != .finished else {
+        guard let completion = state.cancel() else {
             return
         }
 
         stopPendingWork()
-        phase = .finished
-        onCancel()
+        deliver(completion)
     }
 
-    private func finish(with image: UIImage) {
-        phase = .finished
-        onImageSelected(image)
+    private func deliver(_ completion: SourceState.Completion?) {
+        switch completion {
+        case .image(let image):
+            onImageSelected(image)
+        case .cancelled:
+            onCancel()
+        case nil:
+            break
+        }
     }
 }
 
