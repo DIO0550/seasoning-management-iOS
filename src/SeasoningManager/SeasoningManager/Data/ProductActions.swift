@@ -19,8 +19,8 @@ nonisolated struct ProductRecordSelection: Hashable {
     }
 
     @MainActor var itemDescriptor: FetchDescriptor<Item> {
-        let id = productID
-        return FetchDescriptor<Item>(predicate: #Predicate { $0.product?.id == id })
+        let id = modelID
+        return FetchDescriptor<Item>(predicate: #Predicate { $0.product?.persistentModelID == id })
     }
 
     @MainActor func resolve(in candidates: [Product], context: ModelContext) -> Product? {
@@ -163,11 +163,11 @@ struct ProductActions {
             return .failure(error)
         }
 
-        // 確認後に別のcontextで保存された個体も含めて、最新の候補を取り直す。
+        // 確認後に別のcontextで保存された分も含め、選んだ商品に紐づく個体だけを数える。
         let count: Int
-        switch Result(catching: { try context.fetch(selection.itemDescriptor) }) {
-        case .success(let candidates):
-            count = selection.associatedItems(in: candidates, context: context).count
+        switch Result(catching: { try context.fetchCount(selection.itemDescriptor) }) {
+        case .success(let value):
+            count = value
         case .failure(let error):
             return .failure(.persistence(error))
         }

@@ -923,6 +923,39 @@ final class SeasoningManagerProductUITests: XCTestCase {
     }
 
     @MainActor
+    func testProductListOpensAndEditsOnlyTheSelectedRowWhenUUIDsMatch() throws {
+        let app = makeApplication()
+        app.launchArguments.append("--ui-test-duplicate-product-ids")
+        app.launch()
+
+        let type = "Fixture"
+        let first = productRow(name: "A-Sauce", type: type, in: app)
+        let second = productRow(name: "B-Sauce", type: type, in: app)
+        let back = app.navigationBars["商品詳細"].buttons["商品一覧"]
+
+        XCTAssertTrue(first.appears(within: 5))
+        first.tap()
+        assertDetail(name: "A-Sauce", type: type, in: app)
+        back.tap()
+
+        XCTAssertTrue(second.appears(within: 5))
+        second.tap()
+        assertDetail(name: "B-Sauce", type: type, in: app)
+        openEditing(in: app)
+        assertForm(name: "B-Sauce", type: type, in: app)
+        try replaceFormValue("B-Edited", field: "product-form-name", in: app)
+        app.buttons["product-form-save"].tap()
+
+        assertDetail(name: "B-Edited", type: type, in: app)
+        back.tap()
+        XCTAssertTrue(productRow(name: "B-Edited", type: type, in: app).appears(within: 5))
+        XCTAssertFalse(second.exists)
+        XCTAssertTrue(first.appears(within: 5))
+        first.tap()
+        assertDetail(name: "A-Sauce", type: type, in: app)
+    }
+
+    @MainActor
     func testProductDeletionRequiresConfirmationAndSurvivesRelaunch() throws {
         let app = makeApplication()
         app.launch()
