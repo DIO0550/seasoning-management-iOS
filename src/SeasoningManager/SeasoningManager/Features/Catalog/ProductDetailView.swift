@@ -10,24 +10,16 @@ struct ProductDetailView: View {
     @Query private var items: [Item]
     @State private var showsDeletionConfirmation = false
     @State private var deletionError: String?
+    private let selection: ProductRecordSelection
     #if DEBUG
         @Environment(\.calendar) private var calendar
         @Environment(\.locale) private var locale
     #endif
 
-    init(productID: UUID) {
-        _products = Query(Self.descriptor(for: productID))
-        _items = Query(Self.itemDescriptor(for: productID))
-    }
-
-    static func descriptor(for productID: UUID) -> FetchDescriptor<Product> {
-        var descriptor = FetchDescriptor<Product>(predicate: #Predicate { $0.id == productID })
-        descriptor.includePendingChanges = false
-        return descriptor
-    }
-
-    static func itemDescriptor(for productID: UUID) -> FetchDescriptor<Item> {
-        FetchDescriptor<Item>(predicate: #Predicate { $0.product?.id == productID })
+    init(selection: ProductRecordSelection) {
+        self.selection = selection
+        _products = Query(selection.productDescriptor)
+        _items = Query(selection.itemDescriptor)
     }
 
     var body: some View {
@@ -38,8 +30,11 @@ struct ProductDetailView: View {
                     systemImage: "exclamationmark.triangle",
                     description: Text("\(error.localizedDescription) 一覧に戻って、もう一度商品を選んでください。")
                 )
-            } else if let product = products.first, let detail = ProductDetailContent(product: product) {
-                details(detail)
+            } else if let product = selection.resolve(in: products, context: modelContext),
+                let detail = ProductDetailContent(product: product)
+            {
+                let selectedItems = selection.associatedItems(in: items, context: modelContext)
+                details(detail, items: selectedItems)
                     .alert("商品を削除しますか？", isPresented: $showsDeletionConfirmation) {
                         Button("削除する", role: .destructive) {
                             deleteProduct()
@@ -71,7 +66,7 @@ struct ProductDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func details(_ detail: ProductDetailContent) -> some View {
+    private func details(_ detail: ProductDetailContent, items: [Item]) -> some View {
         Form {
             Section("基本情報") {
                 ProductDetailRow(label: "名前", value: detail.name)
@@ -115,7 +110,7 @@ struct ProductDetailView: View {
             )
 
             #if DEBUG
-                if let storedConsumptionDateForUITests {
+                if let storedConsumptionDateForUITests = storedConsumptionDateForUITests(in: items) {
                     Section("保存済みの使い切り日") {
                         Text(storedConsumptionDateForUITests)
                             .accessibilityIdentifier("ui-test-stored-consumption-date")
@@ -126,7 +121,7 @@ struct ProductDetailView: View {
     }
 
     #if DEBUG
-        private var storedConsumptionDateForUITests: String? {
+        private func storedConsumptionDateForUITests(in items: [Item]) -> String? {
             let arguments = ProcessInfo.processInfo.arguments
             guard arguments.contains("--ui-test-show-stored-consumption-date"),
                 let storeIndex = arguments.firstIndex(of: "--ui-test-store-id"),
@@ -138,7 +133,7 @@ struct ProductDetailView: View {
             }
 
             // 隔離ストアを読み直した商品別の個体から実値だけを表示する。
-            let consumedItems = items.filter { !$0.isDeleted && $0.modelContext != nil && $0.status == .consumed }
+            let consumedItems = items.filter { $0.status == .consumed }
             guard consumedItems.count == 1, let date = consumedItems.first?.consumedDate else {
                 return nil
             }
@@ -156,13 +151,7 @@ struct ProductDetailView: View {
     }
 
     private func deleteProduct() {
-        guard let product = products.first, !product.isDeleted, product.modelContext === modelContext else {
-            deletionError = "商品が見つかりません。一覧に戻って商品を選び直してください。"
-            return
-        }
-
-        // 確認中に個体が増えていても、保存境界で最新の件数を再検査する。
-        switch ProductActions(context: modelContext).delete(product, confirmed: true) {
+        switch ProductActions(context: modelContext).delete(selection, confirmed: true) {
         case .success:
             dismiss()
         case .failure(let error):

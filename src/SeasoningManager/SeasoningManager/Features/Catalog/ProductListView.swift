@@ -22,15 +22,14 @@ struct ProductListView: View {
                 }
             } else {
                 List(products, id: \.persistentModelID) { product in
-                    let productID = product.id
-
-                    NavigationLink {
-                        ProductDetailView(productID: productID)
-                    } label: {
+                    NavigationLink(value: ProductRecordSelection(product)) {
                         ProductListRow(product: product)
                     }
                 }
             }
+        }
+        .navigationDestination(for: ProductRecordSelection.self) { selection in
+            ProductDetailView(selection: selection)
         }
         .navigationTitle("商品一覧")
         .toolbar {
