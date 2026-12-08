@@ -11,8 +11,8 @@ struct ProductFormState {
     private(set) var savedProductID: UUID?
     private let product: Product?
 
-    init(product: Product? = nil, photo: ProductPhotoState = ProductPhotoState()) {
-        self.photo = photo
+    init(product: Product? = nil, photo: ProductPhotoState? = nil) {
+        self.photo = photo ?? ProductPhotoState()
         self.product = product
         guard let product else {
             return

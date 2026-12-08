@@ -123,6 +123,19 @@ bash harness/test-ios.sh SeasoningManagerTests 'platform=iOS Simulator,id=<利�
 bash harness/test-ios.sh SeasoningManagerUITests 'platform=iOS Simulator,id=<利用可能なUDID>'
 ```
 
+商品写真の UI テストは、実際の写真ピッカーで写真を選び、削除・再選択・保存・再起動後の表示まで確認する。
+ローカルでは写真を入れていないテスト用シミュレータを選び、次の手順でフィクスチャを1枚追加する。
+並列テストを無効にすると、追加したシミュレータでそのままテストを実行できる。CI は UI の「その他」ジョブで同じ PNG を追加する。
+
+```bash
+simulator_id='<利用可能なUDID>'
+xcrun simctl bootstatus "$simulator_id" -b
+xcrun simctl addmedia "$simulator_id" harness/fixtures/product-photo.png
+HARNESS_PARALLEL_TESTS=NO bash harness/test-ios.sh \
+  SeasoningManagerUITests/SeasoningManagerProductUITests/testProductPhotoReselectionPersistsAfterRelaunch \
+  "platform=iOS Simulator,id=$simulator_id"
+```
+
 既存の iOS CI もこのスクリプトを呼ぶ。`all` で両ターゲットを実行できる。
 対象はカンマ区切りで複数指定でき（`all` は単独のみ）、`HARNESS_SKIP_TESTING` に
 `<ターゲット>/<クラス>[/<テスト>]` をカンマ区切りで渡すと除外できる。

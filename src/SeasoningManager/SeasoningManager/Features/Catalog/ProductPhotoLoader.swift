@@ -34,11 +34,12 @@ nonisolated enum ProductPhotoError: Error, Sendable {
 
 /// 提供された一時URLが有効な間に検査を終え、商品写真の失敗理由もそのまま受け渡す。
 nonisolated private struct ImportedProductPhoto: Transferable {
+    private static let reader = ProductPhotoLoader()
     let result: Result<Data, ProductPhotoError>
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
-            Self(result: await ProductPhotoLoader().read(file.file))
+            Self(result: await reader.read(file.file))
         }
     }
 }
