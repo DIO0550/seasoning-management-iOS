@@ -620,14 +620,13 @@ struct ProductFormStateTests {
         try expectOptionalInputRejected(input, field: field, reason: reason)
     }
 
-    @Test func selectedPhotoIsSavedWithNewProductOnlyAfterSaving() throws {
+    @Test func selectedPhotoIsSavedWithNewProductOnlyAfterSaving() async throws {
         let container = try makeContainer()
         let context = ModelContext(container)
-        var state = ProductFormState()
-        state.draft = ProductDraft(name: "写真付き商品", type: "しょうゆ")
         let image = try ProductPhotoPickerTests.imageData()
-        let request = state.photo.beginLoading()
-        state.photo.complete(.success(image), request: request)
+        var state = ProductFormState(photo: ProductPhotoState { _ in .success(image) })
+        state.draft = ProductDraft(name: "写真付き商品", type: "しょうゆ")
+        try await state.photo.selectAndWait()
 
         #expect(!context.hasChanges)
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<Product>()) == 0)
@@ -643,14 +642,13 @@ struct ProductFormStateTests {
     }
 
     @Test(arguments: [false, true])
-    func photoReplacementOrRemovalDoesNotChangeProductUntilSave(_ remove: Bool) throws {
+    func photoReplacementOrRemovalDoesNotChangeProductUntilSave(_ remove: Bool) async throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let product = try makeSavedProduct(in: context)
-        var state = ProductFormState(product: product)
         let image = try ProductPhotoPickerTests.imageData()
-        let request = state.photo.beginLoading()
-        state.photo.complete(.success(image), request: request)
+        var state = ProductFormState(product: product, photo: ProductPhotoState { _ in .success(image) })
+        try await state.photo.selectAndWait()
         if remove {
             state.photo.remove()
         }
@@ -670,18 +668,17 @@ struct ProductFormStateTests {
         #expect(ProductFormState(product: saved).image == expected)
     }
 
-    @Test func photoReadFailurePreservesAllDraftFieldsAndSavedImage() throws {
+    @Test func photoReadFailurePreservesAllDraftFieldsAndSavedImage() async throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let product = try makeSavedProduct(in: context)
-        var state = ProductFormState(product: product)
+        let photo = ProductPhotoState { _ in .failure(.loading(StoreError.unavailable)) }
+        var state = ProductFormState(product: product, photo: photo)
         state.draft = ProductDraft(
             name: " 編集中 ", type: " みそ ", priceYen: "398", calories: "10.25", protein: "2.5", fat: "1.23",
             sugar: "4.56", carbohydrates: "8.5", nutrientBasisAmount: "100", nutrientBasisUnit: "g"
         )
-        let request = state.photo.beginLoading()
-
-        state.photo.complete(.failure(.loading(StoreError.unavailable)), request: request)
+        try await state.photo.selectAndWait()
 
         #expect(state.draft.name == " 編集中 ")
         #expect(state.draft.type == " みそ ")
@@ -707,15 +704,14 @@ struct ProductFormStateTests {
     }
 
     @Test(arguments: [false, true])
-    func photoSaveFailureKeepsChangeForRetry(_ remove: Bool) throws {
+    func photoSaveFailureKeepsChangeForRetry(_ remove: Bool) async throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let product = try makeSavedProduct(in: context)
-        var state = ProductFormState(product: product)
-        state.draft.name = " 編集後 "
         let image = try ProductPhotoPickerTests.imageData()
-        let request = state.photo.beginLoading()
-        state.photo.complete(.success(image), request: request)
+        var state = ProductFormState(product: product, photo: ProductPhotoState { _ in .success(image) })
+        state.draft.name = " 編集後 "
+        try await state.photo.selectAndWait()
         if remove {
             state.photo.remove()
         }

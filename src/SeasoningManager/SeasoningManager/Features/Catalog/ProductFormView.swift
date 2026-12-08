@@ -1,5 +1,4 @@
 import Foundation
-import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -7,12 +6,13 @@ import SwiftUI
 @MainActor
 struct ProductFormState {
     var draft = ProductDraft()
-    var photo = ProductPhotoState()
+    let photo: ProductPhotoState
     private(set) var error: ProductActions.ActionError?
     private(set) var savedProductID: UUID?
     private let product: Product?
 
-    init(product: Product? = nil) {
+    init(product: Product? = nil, photo: ProductPhotoState = ProductPhotoState()) {
+        self.photo = photo
         self.product = product
         guard let product else {
             return
@@ -166,9 +166,6 @@ struct ProductFormView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @State private var state: ProductFormState
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var photoTask: Task<Void, Never>?
-    @State private var photoLoader = ProductPhotoLoader()
 
     private let onSave: @MainActor (UUID) -> Void
 
@@ -186,10 +183,7 @@ struct ProductFormView: View {
                 typeError: state.validationMessage(for: .type)
             )
 
-            ProductPhotoPicker(
-                selection: $selectedPhoto, imageData: state.image, isLoading: state.photo.isLoading,
-                error: state.photo.error, loader: photoLoader, remove: removePhoto
-            )
+            ProductPhotoPicker(photo: state.photo, imageData: state.image)
 
             ProductExtraFieldsView(draft: $state.draft, validationMessage: state.validationMessage)
 
@@ -202,21 +196,14 @@ struct ProductFormView: View {
                 }
             }
         }
-        .onChange(of: selectedPhoto) { _, item in
-            guard let item else {
-                return
-            }
-
-            loadPhoto(item)
-        }
-        .onDisappear(perform: cancelPhotoLoading)
+        .onDisappear(perform: state.photo.cancelLoading)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(state.isEditing ? "商品編集" : "商品登録")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("キャンセル") {
-                    cancelPhotoLoading()
+                    state.photo.cancelLoading()
                     dismiss()
                 }
                 .accessibilityIdentifier("product-form-cancel")
@@ -232,38 +219,6 @@ struct ProductFormView: View {
                 .accessibilityIdentifier("product-form-save")
             }
         }
-    }
-
-    private func loadPhoto(_ item: PhotosPickerItem) {
-        photoTask?.cancel()
-        let requestID = state.photo.beginLoading()
-        // 同じ写真を選び直した場合も、もう一度読み込めるようにする。
-        selectedPhoto = nil
-
-        photoTask = Task {
-            let result = await photoLoader.load {
-                try await item.loadTransferable(type: Data.self)
-            }
-
-            guard !Task.isCancelled, state.photo.requestID == requestID else {
-                return
-            }
-
-            state.photo.complete(result, request: requestID)
-            photoTask = nil
-        }
-    }
-
-    private func removePhoto() {
-        cancelPhotoLoading()
-        state.photo.remove()
-    }
-
-    private func cancelPhotoLoading() {
-        photoTask?.cancel()
-        photoTask = nil
-        selectedPhoto = nil
-        state.photo.cancelLoading()
     }
 }
 
