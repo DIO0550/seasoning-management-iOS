@@ -102,14 +102,43 @@ struct ProductPhotoPickerTests {
         }
     }
 
-    @Test func damagedAndEmptyFilesAreRejected() async throws {
-        let png = try Self.imageData()
-        // ヘッダーと寸法は残し、圧縮された画素データの手前で切る。
-        for bytes in [Data(), Data([1, 2, 3]), Data(png.prefix(41))] {
-            guard case .failure(.invalidImage) = try await read(bytes) else {
-                Issue.record("復号できない写真を画像エラーとして拒否しなかった")
-                return
+    enum DamagedFile: CaseIterable {
+        case empty
+        case garbage
+        case truncatedPixelData
+        case missingEnd
+        case endInsideAnotherChunk
+
+        func bytes(from png: Data) -> Data {
+            switch self {
+            case .empty:
+                return Data()
+            case .garbage:
+                return Data([1, 2, 3])
+            case .truncatedPixelData:
+                // ヘッダーと寸法は残し、圧縮された画素データの手前で切る。
+                return Data(png.prefix(41))
+            case .missingEnd:
+                return Data(png.dropLast(12))
+            case .endInsideAnotherChunk:
+                // 独自の補助チャンク prIV に正しい IEND の12バイトを埋め込む。ファイルの終端チャンクは欠落。
+                var data = Data(png.dropLast(12))
+                data.append(contentsOf: [0, 0, 0, 12])
+                data.append(contentsOf: "prIV".utf8)
+                data.append(png.suffix(12))
+                data.append(contentsOf: [0xdb, 0xa6, 0xdb, 0xd2])
+                return data
             }
+        }
+    }
+
+    @Test(arguments: DamagedFile.allCases)
+    func damagedAndEmptyFilesAreRejected(_ damage: DamagedFile) async throws {
+        let bytes = damage.bytes(from: try Self.imageData())
+        let result = try await read(bytes)
+        guard case .failure(.invalidImage) = result else {
+            Issue.record("画像エラーを期待した。入力: \(damage)、結果: \(result)")
+            return
         }
     }
 

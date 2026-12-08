@@ -105,6 +105,10 @@ actor ProductPhotoLoader {
                 return .failure(error)
             }
 
+            if CGImageSourceGetType(source) as String? == UTType.png.identifier, try !hasCompletePNGChunks(data) {
+                return .failure(.invalidImage)
+            }
+
             try Task.checkCancellation()
             let index = CGImageSourceGetPrimaryImageIndex(source)
             let decodeOptions = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
@@ -120,6 +124,32 @@ actor ProductPhotoLoader {
         } catch {
             return .failure(.loading(error))
         }
+    }
+
+    /// ImageIO は途切れた PNG の一部も復号できる。IDAT の後にチャンク境界で IEND が来たことを確かめる。
+    private func hasCompletePNGChunks(_ data: Data) throws -> Bool {
+        let signatureLength = 8
+        let chunkOverhead = 12  // 長さ・種別・CRC が各4バイト
+        var offset = data.startIndex + signatureLength
+        var hasImageData = false
+        while data.endIndex - offset >= chunkOverhead {
+            try Task.checkCancellation()
+            let length = data[offset..<(offset + 4)].reduce(0) { ($0 << 8) | Int($1) }
+            guard length <= data.endIndex - offset - chunkOverhead else {
+                return false
+            }
+
+            let type = data[(offset + 4)..<(offset + 8)]
+            if type.elementsEqual("IEND".utf8) {
+                let crc = data[(offset + 8)..<(offset + 12)]
+                return length == 0 && hasImageData && crc.elementsEqual([0xae, 0x42, 0x60, 0x82])
+            }
+            if type.elementsEqual("IDAT".utf8), length > 0 {
+                hasImageData = true
+            }
+            offset += chunkOverhead + length
+        }
+        return false
     }
 
     private func dimensionsError(in source: CGImageSource?) -> ProductPhotoError? {
