@@ -1,6 +1,53 @@
 import Foundation
 import SwiftData
 
+/// UUIDは候補の検索にだけ使い、一覧で選んだ保存レコードを永続IDで識別する。
+nonisolated struct ProductRecordSelection: Hashable {
+    private let productID: UUID
+    private let modelID: PersistentIdentifier
+
+    @MainActor init(_ product: Product) {
+        productID = product.id
+        modelID = product.persistentModelID
+    }
+
+    @MainActor var productDescriptor: FetchDescriptor<Product> {
+        let id = productID
+        var descriptor = FetchDescriptor<Product>(predicate: #Predicate { $0.id == id })
+        descriptor.includePendingChanges = false
+        return descriptor
+    }
+
+    @MainActor var itemDescriptor: FetchDescriptor<Item> {
+        let id = modelID
+        return FetchDescriptor<Item>(predicate: #Predicate { $0.product?.persistentModelID == id })
+    }
+
+    @MainActor func resolve(in candidates: [Product], context: ModelContext) -> Product? {
+        candidates.first { product in
+            guard product.persistentModelID == modelID else {
+                return false
+            }
+
+            guard !product.isDeleted, product.modelContext === context else {
+                return false
+            }
+
+            return !context.insertedModelsArray.contains { $0 === product }
+        }
+    }
+
+    @MainActor func associatedItems(in candidates: [Item], context: ModelContext) -> [Item] {
+        candidates.filter { item in
+            guard !item.isDeleted, item.modelContext === context else {
+                return false
+            }
+
+            return item.product?.persistentModelID == modelID
+        }
+    }
+}
+
 /// 入力はdraftで保持し、未保存の変更がないcontextで商品を登録・編集・削除する。
 @MainActor
 struct ProductActions {
@@ -62,12 +109,14 @@ struct ProductActions {
             return .failure(error)
         }
 
-        guard product.modelContext === context else {
+        guard !product.isDeleted, product.modelContext === context else {
             return .failure(.productNotInContext)
         }
 
-        product.update(values: values, image: image, updatedAt: now)
-        return saveOrRollback()
+        return resolve(ProductRecordSelection(product)).flatMap { current in
+            current.update(values: values, image: image, updatedAt: now)
+            return saveOrRollback()
+        }
     }
 
     /// 同じcontextの保存済み商品を、紐づく個体が0件で確認済みの場合だけ削除する。
@@ -76,14 +125,47 @@ struct ProductActions {
             return .failure(error)
         }
 
-        guard product.modelContext === context else {
+        guard !product.isDeleted, product.modelContext === context else {
             return .failure(.productNotInContext)
         }
 
-        let productID = product.id
-        let items = FetchDescriptor<Item>(predicate: #Predicate<Item> { $0.product?.id == productID })
+        return deleteSelected(ProductRecordSelection(product), confirmed: confirmed)
+    }
+
+    /// 確認開始時の選択を使い、確定時に保存済みの対象をもう一度解決する。
+    func delete(_ selection: ProductRecordSelection, confirmed: Bool) -> Result<Void, ActionError> {
+        if case .failure(let error) = requireCleanContext() {
+            return .failure(error)
+        }
+
+        return deleteSelected(selection, confirmed: confirmed)
+    }
+
+    private func resolve(_ selection: ProductRecordSelection) -> Result<Product, ActionError> {
+        switch Result(catching: { try context.fetch(selection.productDescriptor) }) {
+        case .success(let candidates):
+            guard let product = selection.resolve(in: candidates, context: context) else {
+                return .failure(.productNotInContext)
+            }
+
+            return .success(product)
+        case .failure(let error):
+            return .failure(.persistence(error))
+        }
+    }
+
+    private func deleteSelected(_ selection: ProductRecordSelection, confirmed: Bool) -> Result<Void, ActionError> {
+        let product: Product
+        switch resolve(selection) {
+        case .success(let selected):
+            product = selected
+        case .failure(let error):
+            return .failure(error)
+        }
+
+        // 確認後に別のcontextで保存された分も含め、選んだ商品に紐づく個体だけを数える。
         let count: Int
-        switch Result(catching: { try context.fetchCount(items) }) {
+        switch Result(catching: { try context.fetchCount(selection.itemDescriptor) }) {
         case .success(let value):
             count = value
         case .failure(let error):

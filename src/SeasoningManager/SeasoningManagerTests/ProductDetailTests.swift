@@ -19,16 +19,89 @@ struct ProductDetailTests {
         try context.save()
 
         let reader = ModelContext(container)
-        let matches = try reader.fetch(ProductDetailView.descriptor(for: second.id))
+        let selection = ProductRecordSelection(second)
+        let matches = try reader.fetch(selection.productDescriptor)
         #expect(matches.count == 1)
-        let product = try #require(matches.first)
+        let product = try #require(selection.resolve(in: matches, context: reader))
         let detail = try #require(ProductDetailContent(product: product))
 
-        #expect(product.id == second.id)
+        #expect(product.persistentModelID == second.persistentModelID)
         #expect(detail.name == "しょうゆ")
         #expect(detail.type == "調味料")
         #expect(detail.price == "200円")
         #expect(!reader.hasChanges)
+    }
+
+    @Test func sameUUIDShowsAndEditsOnlyTheSelectedProductInEitherCandidateOrder() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let id = UUID()
+        let other = try Product(id: id, name: "別の商品", type: "調味料")
+        let selected = try Product(id: id, name: "選んだ商品", type: "調味料")
+        context.insert(other)
+        context.insert(selected)
+        try context.save()
+        let selection = ProductRecordSelection(selected)
+        let otherSelection = ProductRecordSelection(other)
+
+        let candidates = try context.fetch(selection.productDescriptor)
+        #expect(candidates.count == 2)
+        #expect(selection.resolve(in: [other, selected], context: context) === selected)
+        #expect(selection.resolve(in: [selected, other], context: context) === selected)
+        let product = try #require(selection.resolve(in: candidates, context: context))
+        #expect(ProductDetailContent(product: product)?.name == "選んだ商品")
+
+        var editor = ProductFormState(product: product)
+        editor.draft.name = "編集した商品"
+        _ = try editor.save(using: ProductActions(context: context)) { _ in }.get()
+
+        let reader = ModelContext(container)
+        let saved = try reader.fetch(selection.productDescriptor)
+        #expect(saved.count == 2)
+        #expect(selection.resolve(in: saved, context: reader)?.name == "編集した商品")
+        #expect(otherSelection.resolve(in: saved, context: reader)?.name == "別の商品")
+    }
+
+    @Test func editAndDeleteDoNotRetargetAfterSelectedProductDisappears() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let id = UUID()
+        let selected = try Product(id: id, name: "選んだ商品", type: "調味料")
+        let other = try Product(id: id, name: "別の商品", type: "調味料")
+        context.insert(selected)
+        context.insert(other)
+        try context.save()
+        let selection = ProductRecordSelection(selected)
+        let otherID = other.persistentModelID
+
+        let candidatesBeforeConfirmation = try context.fetch(selection.productDescriptor)
+        let initialTarget = try #require(selection.resolve(in: candidatesBeforeConfirmation, context: context))
+        var editor = ProductFormState(product: initialTarget)
+        editor.draft.name = "保存してはいけない編集"
+
+        let writer = ModelContext(container)
+        let candidates = try writer.fetch(selection.productDescriptor)
+        let removed = try #require(selection.resolve(in: candidates, context: writer))
+        writer.delete(removed)
+        try writer.save()
+
+        let actions = ProductActions(context: context)
+        guard case .failure(.productNotInContext) = actions.delete(selection, confirmed: true) else {
+            Issue.record("削除確定時に選択した保存レコードの消失を検知できなかった")
+            return
+        }
+
+        guard case .failure(.productNotInContext) = editor.save(using: actions, onSave: { _ in }) else {
+            Issue.record("編集保存時に選択した保存レコードの消失を検知できなかった")
+            return
+        }
+
+        #expect(editor.draft.name == "保存してはいけない編集")
+        let reader = ModelContext(container)
+        let saved = try reader.fetch(selection.productDescriptor)
+        #expect(saved.map(\.persistentModelID) == [otherID])
+        #expect(saved.map(\.name) == ["別の商品"])
+        #expect(selection.resolve(in: saved, context: reader) == nil)
     }
 
     @Test func uninsertedProductHasNoDetail() throws {
@@ -37,7 +110,9 @@ struct ProductDetailTests {
         let product = try Product(name: "保存前", type: "しょうゆ")
 
         #expect(ProductDetailContent(product: product) == nil)
-        #expect(try context.fetch(ProductDetailView.descriptor(for: product.id)).isEmpty)
+        let selection = ProductRecordSelection(product)
+        #expect(selection.resolve(in: [product], context: context) == nil)
+        #expect(try context.fetch(selection.productDescriptor).isEmpty)
     }
 
     @Test func insertedProductOnlyBecomesAvailableAfterSave() throws {
@@ -48,12 +123,15 @@ struct ProductDetailTests {
         context.insert(product)
 
         #expect(ProductDetailContent(product: product) == nil)
-        #expect(try context.fetch(ProductDetailView.descriptor(for: product.id)).isEmpty)
+        let pendingSelection = ProductRecordSelection(product)
+        #expect(pendingSelection.resolve(in: [product], context: context) == nil)
+        #expect(try context.fetch(pendingSelection.productDescriptor).isEmpty)
 
         try context.save()
 
-        let matches = try context.fetch(ProductDetailView.descriptor(for: product.id))
-        let saved = try #require(matches.first)
+        let savedSelection = ProductRecordSelection(product)
+        let matches = try context.fetch(savedSelection.productDescriptor)
+        let saved = try #require(savedSelection.resolve(in: matches, context: context))
         let detail = try #require(ProductDetailContent(product: saved))
         #expect(detail.name == "保存前")
     }
@@ -63,21 +141,22 @@ struct ProductDetailTests {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         let product = try Product(name: "削除する商品", type: "みそ")
-        let productID = product.id
         context.insert(product)
         try context.save()
-        let candidates = try context.fetch(ProductDetailView.descriptor(for: productID))
-        let candidate = try #require(candidates.first)
+        let selection = ProductRecordSelection(product)
+        let candidates = try context.fetch(selection.productDescriptor)
+        let candidate = try #require(selection.resolve(in: candidates, context: context))
         #expect(ProductDetailContent(product: candidate) != nil)
 
         context.delete(product)
 
         // Queryの再取得前に候補が残っていても、削除予定のモデルの属性を読まない。
         #expect(ProductDetailContent(product: candidate) == nil)
+        #expect(selection.resolve(in: candidates, context: context) == nil)
         try context.save()
 
         #expect(ProductDetailContent(product: candidate) == nil)
-        #expect(try ModelContext(container).fetch(ProductDetailView.descriptor(for: productID)).isEmpty)
+        #expect(try ModelContext(container).fetch(selection.productDescriptor).isEmpty)
     }
 
     @Test func unsetOptionalValuesRemainUnset() throws {
@@ -208,7 +287,9 @@ struct ProductDetailTests {
         try context.save()
 
         let reader = ModelContext(container)
-        let items = try reader.fetch(ProductDetailView.itemDescriptor(for: product.id))
+        let selection = ProductRecordSelection(product)
+        let candidates = try reader.fetch(selection.itemDescriptor)
+        let items = selection.associatedItems(in: candidates, context: reader)
         let counts = ProductDeletionCounts(items: items)
 
         #expect(counts.unopened == 0)
@@ -216,6 +297,79 @@ struct ProductDetailTests {
         #expect(counts.history == 0)
         #expect(counts.unknown == 0)
         #expect(counts.canDelete)
+    }
+
+    @Test func deletionLeavesOtherProductWithSameUUIDAndItsItem() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let id = UUID()
+        let product = try Product(id: id, name: "選んだ商品", type: "調味料")
+        let other = try Product(id: id, name: "別の商品", type: "調味料")
+        context.insert(product)
+        context.insert(other)
+        let item = Item(product: other)
+        context.insert(item)
+        try context.save()
+        let selection = ProductRecordSelection(product)
+        let otherID = other.persistentModelID
+        let itemID = item.persistentModelID
+        let selectedItems = try context.fetch(selection.itemDescriptor)
+        #expect(selectedItems.isEmpty)
+        #expect(ProductDeletionCounts(items: selectedItems).canDelete)
+
+        try ProductActions(context: context).delete(selection, confirmed: true).get()
+
+        let reader = ModelContext(container)
+        let saved = try reader.fetch(selection.productDescriptor)
+        #expect(saved.map(\.persistentModelID) == [otherID])
+        let items = try reader.fetch(FetchDescriptor<Item>())
+        #expect(items.map(\.persistentModelID) == [itemID])
+        #expect(items.map { $0.product?.persistentModelID } == [otherID])
+    }
+
+    @Test func deletionRechecksItemsAddedToSelectedProductWhileConfirming() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let id = UUID()
+        let product = try Product(id: id, name: "選んだ商品", type: "調味料")
+        let other = try Product(id: id, name: "別の商品", type: "調味料")
+        let otherItem = Item(product: other)
+        context.insert(product)
+        context.insert(other)
+        context.insert(otherItem)
+        try context.save()
+        let selection = ProductRecordSelection(product)
+        let productID = product.persistentModelID
+        let otherID = other.persistentModelID
+        let otherItemID = otherItem.persistentModelID
+        let itemsBeforeConfirmation = try context.fetch(selection.itemDescriptor)
+        #expect(itemsBeforeConfirmation.isEmpty)
+
+        let writer = ModelContext(container)
+        let candidates = try writer.fetch(selection.productDescriptor)
+        let selected = try #require(selection.resolve(in: candidates, context: writer))
+        let addedItem = Item(product: selected)
+        writer.insert(addedItem)
+        try writer.save()
+        let addedItemID = addedItem.persistentModelID
+
+        guard
+            case .failure(.productHasItems(count: 1)) = ProductActions(context: context)
+                .delete(selection, confirmed: true)
+        else {
+            Issue.record("確定時に選んだ商品に追加された個体だけを数えて削除を拒否しなかった")
+            return
+        }
+
+        let reader = ModelContext(container)
+        let products = try reader.fetch(selection.productDescriptor)
+        #expect(Set(products.map(\.persistentModelID)) == [productID, otherID])
+        let items = try reader.fetch(FetchDescriptor<Item>())
+        #expect(items.count == 2)
+        let savedSelectedItem = try #require(items.first { $0.persistentModelID == addedItemID })
+        let savedOtherItem = try #require(items.first { $0.persistentModelID == otherItemID })
+        #expect(savedSelectedItem.product?.persistentModelID == productID)
+        #expect(savedOtherItem.product?.persistentModelID == otherID)
     }
 
     @Test func deletionCountsIncludeEveryStateAndExcludeOtherProducts() throws {
@@ -235,7 +389,9 @@ struct ProductDetailTests {
         try context.save()
 
         let reader = ModelContext(container)
-        let items = try reader.fetch(ProductDetailView.itemDescriptor(for: product.id))
+        let selection = ProductRecordSelection(product)
+        let candidates = try reader.fetch(selection.itemDescriptor)
+        let items = selection.associatedItems(in: candidates, context: reader)
         let counts = ProductDeletionCounts(items: items)
 
         #expect(items.count == states.count)
@@ -260,7 +416,9 @@ struct ProductDetailTests {
         try context.save()
 
         let reader = ModelContext(container)
-        let items = try reader.fetch(ProductDetailView.itemDescriptor(for: product.id))
+        let selection = ProductRecordSelection(product)
+        let candidates = try reader.fetch(selection.itemDescriptor)
+        let items = selection.associatedItems(in: candidates, context: reader)
         let counts = ProductDeletionCounts(items: items)
 
         #expect(counts.unopened == 0)
