@@ -1,5 +1,7 @@
 import Foundation
+import PhotosUI
 import SwiftData
+import SwiftUI
 import Testing
 
 @testable import SeasoningManager

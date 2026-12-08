@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import PhotosUI
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 

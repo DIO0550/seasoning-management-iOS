@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PhotosUI
+import SwiftUI
 
 /// 取り込みはフォームごとに1件。保存するまでは、成功した選択と削除だけを下書きに保持する。
 @MainActor
