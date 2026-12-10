@@ -229,13 +229,12 @@ struct ItemDetailView: View {
     #endif
 
     private func delete(_ target: ItemDetailContent) {
-        guard isCurrent(target.item), target.item.modelContext === modelContext, target.canDeleteFromInventory
-        else {
+        guard isCurrent(target.item) else {
             deletionError = "削除できる在庫が見つかりません。在庫一覧から選び直してください。"
             return
         }
 
-        switch ItemActions(context: modelContext).delete(target.item, confirmed: true) {
+        switch ItemActions(context: modelContext).delete(target.item, from: .inventory, confirmed: true) {
         case .success:
             dismiss()
         case .failure(.pendingChanges):
@@ -261,7 +260,7 @@ struct ItemDetailContent {
     let opening: String
 
     fileprivate var canDeleteFromInventory: Bool {
-        item.status == .unopened || item.status == .inUse
+        ItemDeletionScope.inventory.contains(item.status)
     }
 
     func expirationPresentation(now: Date, calendar: Calendar = .current) -> InventoryExpirationPresentation {
@@ -368,7 +367,7 @@ private struct ItemOpeningForm: View {
             return "ほかの変更の保存が終わってから、もう一度「開封する」を押してください。"
         case .persistence:
             return "開封を保存できませんでした。日付を変えずにもう一度「開封する」を押せます。"
-        case .productNotInContext, .deletionNotConfirmed, .validation:
+        case .productNotInContext, .itemOutsideDeletionScope, .deletionNotConfirmed, .validation:
             return "開封できませんでした。入力内容と個体の状態を確認してください。"
         }
     }
@@ -450,7 +449,7 @@ private struct ItemConsumptionForm: View {
             return "ほかの変更の保存が終わってから、もう一度「使い切る」を押してください。"
         case .persistence:
             return "使い切りを保存できませんでした。日付を変えずにもう一度「使い切る」を押せます。"
-        case .productNotInContext, .deletionNotConfirmed, .validation:
+        case .productNotInContext, .itemOutsideDeletionScope, .deletionNotConfirmed, .validation:
             return "使い切りにできませんでした。入力内容と個体の状態を確認してください。"
         }
     }
@@ -572,7 +571,7 @@ struct ItemDateEditState {
             return "ほかの変更の保存が終わってから、もう一度「保存」を押してください。"
         case .persistence:
             return "日付を保存できませんでした。もう一度「保存」を押してください。"
-        case .productNotInContext, .deletionNotConfirmed, .validation:
+        case .productNotInContext, .itemOutsideDeletionScope, .deletionNotConfirmed, .validation:
             return "日付を保存できませんでした。入力内容と個体の状態を確認してください。"
         }
     }
