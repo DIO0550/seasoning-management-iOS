@@ -70,7 +70,7 @@ private struct ProductListRow: View {
         let counts = product.stockCounts
 
         HStack(alignment: .top, spacing: 12) {
-            thumbnail
+            ProductDisplayImage(data: product.image, style: .thumbnail)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayName)
@@ -92,24 +92,6 @@ private struct ProductListRow: View {
         )
     }
 
-    private var thumbnail: some View {
-        Group {
-            if let data = product.image, let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Image(systemName: "photo")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.quaternary)
-            }
-        }
-        .frame(width: 64, height: 64)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
-    }
 }
 
 #if DEBUG
