@@ -195,16 +195,7 @@ struct HistoryDetailView: View {
         }
 
         Section("画像") {
-            if let image = detail.image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 240)
-                    .accessibilityLabel("商品画像")
-            } else {
-                Label("画像なし", systemImage: "photo")
-                    .foregroundStyle(.secondary)
-            }
+            ProductDisplayImage(data: detail.imageData, style: .detail)
         }
 
         Section("栄養素") {

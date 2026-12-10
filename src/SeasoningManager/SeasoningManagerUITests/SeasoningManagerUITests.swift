@@ -919,6 +919,7 @@ final class SeasoningManagerProductUITests: XCTestCase {
         let row = productRow(name: name, type: type, in: app)
         XCTAssertTrue(row.appears(within: 5))
         row.tap()
+        XCTAssertTrue(app.images["商品画像"].appears(within: 10))
         openEditing(in: app)
         assertForm(name: name, type: type, in: app)
         XCTAssertTrue(preview.appears(within: 10))

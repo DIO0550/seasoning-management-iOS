@@ -169,7 +169,7 @@ struct ProductDetailTests {
         let detail = try #require(ProductDetailContent(product: product))
         #expect(detail.name == "名前未設定")
         #expect(detail.type == "種類未設定")
-        #expect(detail.image == nil)
+        #expect(detail.imageData == nil)
         #expect(detail.price == "未設定")
         #expect(detail.nutrientBasis == "未設定")
         #expect(detail.calories == "未設定")
@@ -201,7 +201,7 @@ struct ProductDetailTests {
         let detail = try #require(ProductDetailContent(product: product))
         #expect(detail.name == "だし")
         #expect(detail.type == "和風 だし")
-        #expect(detail.image != nil)
+        #expect(detail.imageData == product.image)
         #expect(detail.price == "0円")
         #expect(detail.nutrientBasis == "15mLあたり")
         #expect(detail.calories == "12.34 kcal")
@@ -264,7 +264,7 @@ struct ProductDetailTests {
         #expect(detail.nutrientBasis == "未設定")
     }
 
-    @Test func corruptImageUsesPlaceholderWithoutHidingOtherValues() throws {
+    @Test func corruptImageDoesNotHideOtherDetailValues() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let product = try Product(name: "画像が壊れた商品", type: "みそ")
@@ -274,7 +274,7 @@ struct ProductDetailTests {
         try context.save()
 
         let detail = try #require(ProductDetailContent(product: product))
-        #expect(detail.image == nil)
+        #expect(detail.imageData == Data([0, 1, 2, 3]))
         #expect(detail.name == "画像が壊れた商品")
         #expect(detail.price == "398円")
     }

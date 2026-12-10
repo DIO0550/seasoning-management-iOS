@@ -1,7 +1,6 @@
 import Foundation
 import SwiftData
 import SwiftUI
-import UIKit
 
 struct ProductDetailView: View {
     @Environment(\.modelContext) private var modelContext
@@ -76,16 +75,7 @@ struct ProductDetailView: View {
             }
 
             Section("画像") {
-                if let image = detail.image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: 240)
-                        .accessibilityLabel("商品画像")
-                } else {
-                    Label("画像なし", systemImage: "photo")
-                        .foregroundStyle(.secondary)
-                }
+                ProductDisplayImage(data: detail.imageData, style: .detail)
             }
 
             Section("価格") {
@@ -260,7 +250,7 @@ private struct ProductDetailRow: View {
 struct ProductDetailContent {
     let name: String
     let type: String
-    let image: UIImage?
+    let imageData: Data?
     let price: String
     let nutrientBasis: String
     let calories: String
@@ -281,7 +271,7 @@ struct ProductDetailContent {
 
         name = Self.text(product.name, fallback: "名前未設定")
         type = Self.text(product.type, fallback: "種類未設定")
-        image = product.image.flatMap { UIImage(data: $0) }
+        imageData = product.image
         price = product.priceYen.map { "\($0)円" } ?? "未設定"
         nutrientBasis = Self.basis(amount: product.nutrientBasisAmount, unit: product.nutrientBasisUnit)
         calories = Self.quantity(product.calories, unit: "kcal")
