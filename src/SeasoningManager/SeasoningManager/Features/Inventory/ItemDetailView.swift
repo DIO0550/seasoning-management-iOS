@@ -30,15 +30,10 @@ struct ItemDetailView: View {
     @State private var shouldReturnToInventory = false
     @State private var showsDeletionConfirmation = false
     @State private var deletionError: String?
-    #if DEBUG
-        @State private var failsNextOpeningSave: Bool
-    #endif
+    @Environment(\.itemActionFactory) private var itemActionFactory
 
     init(itemID: UUID) {
         _items = Query(Self.descriptor(for: itemID))
-        #if DEBUG
-            _failsNextOpeningSave = State(initialValue: Self.requestsOpeningSaveFailure)
-        #endif
     }
 
     static func descriptor(for itemID: UUID) -> FetchDescriptor<Item> {
@@ -197,36 +192,8 @@ struct ItemDetailView: View {
     }
 
     private var openingActions: ItemActions {
-        #if DEBUG
-            if failsNextOpeningSave {
-                return ItemActions(context: modelContext) { _ in
-                    // 個体の変更後、実際の保存前に失敗させてロールバックと再試行を確認する。
-                    failsNextOpeningSave = false
-                    return .failure(OpeningUITestError.saveFailed)
-                }
-            }
-        #endif
-
-        return ItemActions(context: modelContext)
+        itemActionFactory.opening(modelContext)
     }
-
-    #if DEBUG
-        private nonisolated enum OpeningUITestError: Error {
-            case saveFailed
-        }
-
-        private static var requestsOpeningSaveFailure: Bool {
-            let arguments = ProcessInfo.processInfo.arguments
-            guard arguments.contains("--ui-test-fail-first-opening-save"),
-                let storeIndex = arguments.firstIndex(of: "--ui-test-store-id"),
-                arguments.indices.contains(storeIndex + 1)
-            else {
-                return false
-            }
-
-            return UUID(uuidString: arguments[storeIndex + 1]) != nil
-        }
-    #endif
 
     private func delete(_ target: ItemDetailContent) {
         guard isCurrent(target.item), target.item.modelContext === modelContext, target.canDeleteFromInventory

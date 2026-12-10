@@ -268,6 +268,13 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertTrue(open.appears(within: 5))
         XCTAssertEqual(status.label, "状態、未開封")
         XCTAssertEqual(openingDate.label, "開封日、未設定")
+
+        // 別の個体詳細を開いても、この起動中に消費した保存失敗は再設定されない。
+        open.tap()
+        XCTAssertTrue(confirm.appears(within: 5))
+        confirm.tap()
+        XCTAssertTrue(confirm.disappears(within: 5))
+        XCTAssertTrue(status.satisfies(NSPredicate(format: "label == %@", "状態、使用中"), within: 5))
     }
 
     @MainActor
@@ -350,8 +357,19 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(sibling.appears(within: 5))
 
+        let storedDateFlag = "--ui-test-show-stored-consumption-date"
         app.terminate()
+        app.launchArguments.append(storedDateFlag)
         app.launch()
+        XCTAssertTrue(productList.appears(within: 5))
+        let stockedProduct = productRow(name: name, type: type, unopened: 1, in: app)
+        XCTAssertTrue(stockedProduct.appears(within: 5))
+        stockedProduct.tap()
+        let productDetail = app.navigationBars["商品詳細"]
+        XCTAssertTrue(productDetail.appears(within: 5))
+        let storedDateID = "ui-test-stored-consumption-date"
+        XCTAssertEqual(try detailElement(storedDateID, in: app).label, selectedDate)
+        productDetail.buttons["商品一覧"].tap()
         XCTAssertTrue(productList.appears(within: 5))
 
         // 再起動後に実際の履歴一覧を開き、保存した日付と件数を確かめる。
@@ -437,9 +455,17 @@ final class SeasoningManagerInventoryUITests: XCTestCase {
         XCTAssertEqual(historyRows.count, 1)
 
         app.terminate()
+        app.launchArguments.removeAll { $0 == storedDateFlag }
         app.launch()
         XCTAssertTrue(productList.appears(within: 5))
-        XCTAssertTrue(productRow(name: editedName, type: editedType, in: app).appears(within: 5))
+        let renamedProduct = productRow(name: editedName, type: editedType, in: app)
+        XCTAssertTrue(renamedProduct.appears(within: 5))
+        renamedProduct.tap()
+        XCTAssertTrue(productDetail.appears(within: 5))
+        XCTAssertEqual(try detailElement("product-detail-history", in: app).label, "使い切り履歴、1件")
+        // 使い切りが1件あることを確認し、末尾の表示領域まで移動してから非表示を確かめる。
+        app.windows.firstMatch.collectionViews.firstMatch.swipeUp()
+        XCTAssertFalse(app.descendants(matching: .any)[storedDateID].exists)
         app.tabBars.buttons["在庫"].tap()
         XCTAssertTrue(app.staticTexts["在庫はまだありません"].appears(within: 5))
         historyTab.tap()
