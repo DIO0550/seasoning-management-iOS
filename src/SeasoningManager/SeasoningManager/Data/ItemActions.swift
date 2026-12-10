@@ -8,6 +8,7 @@ struct ItemActions {
         case pendingChanges
         case productNotInContext
         case itemNotInContext
+        case itemOutsideDeletionScope
         case deletionNotConfirmed
         case validation(ItemRules.ValidationError)
         case persistence(any Error)
@@ -72,8 +73,9 @@ struct ItemActions {
         update(item) { item.consume(on: consumedDate, now: now, calendar: calendar) }
     }
 
-    /// 同じcontextの保存済み個体を、状態にかかわらず確認済みの場合だけ削除する。
-    func delete(_ item: Item, confirmed: Bool) -> Result<Void, ActionError> {
+    /// scopeを指定した画面からは、確定時にもその範囲に属する個体だけを削除する。
+    /// scopeを省いた従来の削除操作は未知の保存状態も扱う。
+    func delete(_ item: Item, from scope: ItemDeletionScope? = nil, confirmed: Bool) -> Result<Void, ActionError> {
         guard !context.hasChanges else {
             return .failure(.pendingChanges)
         }
@@ -84,6 +86,23 @@ struct ItemActions {
 
         guard confirmed else {
             return .failure(.deletionNotConfirmed)
+        }
+
+        if let scope {
+            // 表示に使ったcontextのキャッシュではなく、同じ永続IDの保存状態を確認する。
+            let recordID = item.persistentModelID
+            let descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.persistentModelID == recordID })
+            do {
+                let reader = ModelContext(context.container)
+                guard let saved = try reader.fetch(descriptor).first else {
+                    return .failure(.itemNotInContext)
+                }
+                guard scope.contains(saved.status) else {
+                    return .failure(.itemOutsideDeletionScope)
+                }
+            } catch {
+                return .failure(.persistence(error))
+            }
         }
 
         context.delete(item)
