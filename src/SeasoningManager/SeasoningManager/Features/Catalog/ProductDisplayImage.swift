@@ -12,14 +12,13 @@ struct ProductDisplayImage: View {
 
     var body: some View {
         let request = ProductImageRequest(data: data, style: style, availableWidth: availableWidth, scale: scale)
-        let image = loaded?.image(for: request)
 
         Group {
             switch style {
             case .thumbnail:
-                thumbnail(image)
+                thumbnail(loaded?.image(for: request))
             case .detail:
-                detail(image)
+                detail(for: request)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.width
@@ -29,6 +28,9 @@ struct ProductDisplayImage: View {
             }
         }
         .task(id: request) {
+            guard !Task.isCancelled else {
+                return
+            }
             guard let request else {
                 loaded = nil
                 return
@@ -64,12 +66,15 @@ struct ProductDisplayImage: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder private func detail(_ image: CGImage?) -> some View {
-        if let image {
+    @ViewBuilder private func detail(for request: ProductImageRequest?) -> some View {
+        if let image = loaded?.image(for: request) {
             Image(image, scale: 1, label: Text("商品画像"))
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: ProductImageRequest.Style.detailMaxHeight)
+        } else if data != nil && (request == nil || loaded?.request != request) {
+            // 詳細の幅が決まる前と、現在の写真を変換中の間は画像なしと区別する。
+            ProgressView("商品画像を読み込み中")
         } else {
             Label("画像なし", systemImage: "photo")
                 .foregroundStyle(.secondary)

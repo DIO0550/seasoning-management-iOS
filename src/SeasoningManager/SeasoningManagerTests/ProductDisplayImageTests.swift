@@ -1,5 +1,7 @@
+import CoreImage
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -8,12 +10,13 @@ import UniformTypeIdentifiers
 
 @MainActor
 struct ProductDisplayImageTests {
-    private func imageData(width: Int, height: Int) throws -> Data {
+    private func imageData(width: Int, height: Int, color: UIColor = .black) throws -> Data {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let size = CGSize(width: width, height: height)
         return try #require(
             UIGraphicsImageRenderer(size: size, format: format).image { context in
+                color.setFill()
                 context.fill(CGRect(origin: .zero, size: size))
             }.pngData())
     }
@@ -50,6 +53,75 @@ struct ProductDisplayImageTests {
         let image = try #require(await ProductDisplayImageDecoder.shared.decode(request))
         #expect(image.width == 120)
         #expect(image.height == 240)
+    }
+
+    @Observable private final class Photo {
+        var data: Data
+        init(data: Data) {
+            self.data = data
+        }
+    }
+
+    private struct PhotoHost: View {
+        let photo: Photo
+        var body: some View {
+            ProductDisplayImage(data: photo.data, style: .detail)
+                .frame(width: 100, height: 100)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+        }
+    }
+
+    @Test func replacingPhotoInTheSameDetailDisplaysTheSecondColor() async throws {
+        let photo = Photo(data: try imageData(width: 80, height: 80, color: .red))
+        let blue = try imageData(width: 80, height: 80, color: .blue)
+        let host = UIHostingController(rootView: PhotoHost(photo: photo))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let view = try #require(host.view)
+        let samplingContext = CIContext()
+
+        // 実際に描画された赤を確認してから、同じView・同じ幅でデータだけを変更する。
+        let displaysRed = await waitForCenterColor(in: view, context: samplingContext) { $0 > 200 && $1 < 50 }
+        try #require(displaysRed)
+        photo.data = blue
+        let displaysBlue = await waitForCenterColor(in: view, context: samplingContext) { $0 < 50 && $1 > 200 }
+        #expect(displaysBlue)
+    }
+
+    private func waitForCenterColor(
+        in view: UIView, context: CIContext, matches: (UInt8, UInt8) -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format)
+        while ContinuousClock.now < deadline {
+            view.layoutIfNeeded()
+            let center = renderer.image { _ in
+                let rect = view.bounds.offsetBy(dx: -view.bounds.midX, dy: -view.bounds.midY)
+                view.drawHierarchy(in: rect, afterScreenUpdates: true)
+            }
+            if let image = CIImage(image: center) {
+                var rgba = [UInt8](repeating: 0, count: 4)
+                context.render(
+                    image, toBitmap: &rgba, rowBytes: 4, bounds: image.extent,
+                    format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                if matches(rgba[0], rgba[2]) {
+                    return true
+                }
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return false
+            }
+        }
+        return false
     }
 
     @Test func missingCorruptAndReplacedPhotosShowOnlyTheCurrentResult() async throws {
