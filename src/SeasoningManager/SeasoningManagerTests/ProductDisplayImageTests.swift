@@ -55,7 +55,7 @@ struct ProductDisplayImageTests {
         #expect(image.height == 240)
     }
 
-    @Observable private final class Photo {
+    @Observable fileprivate final class Photo {
         var data: Data
         init(data: Data) {
             self.data = data
