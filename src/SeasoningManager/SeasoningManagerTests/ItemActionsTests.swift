@@ -1210,9 +1210,11 @@ struct ItemActionsTests {
         let sibling = Item(id: item.id, product: product)
         context.insert(sibling)
         try context.save()
+        let consumedRecordID = item.persistentModelID
+        let unopenedRecordID = sibling.persistentModelID
         let writer = ModelContext(container)
         let changed = try #require(
-            writer.fetch(FetchDescriptor<Item>()).first { $0.persistentModelID == item.persistentModelID })
+            writer.fetch(FetchDescriptor<Item>()).first { $0.persistentModelID == consumedRecordID })
         try ItemActions(context: writer).consume(changed, consumedDate: registrationDate, now: registrationDate).get()
 
         let actions = ItemActions(context: context)
@@ -1223,7 +1225,15 @@ struct ItemActionsTests {
         let reader = ModelContext(container)
         let saved = try reader.fetch(FetchDescriptor<Item>())
         #expect(saved.count == 2)
-        #expect(saved.first { $0.persistentModelID == item.persistentModelID }?.status == .consumed)
+        #expect(saved.first { $0.persistentModelID == consumedRecordID }?.status == .consumed)
+        #expect(saved.first { $0.persistentModelID == unopenedRecordID }?.status == .unopened)
+
+        try actions.delete(sibling, from: .inventory, confirmed: true).get()
+
+        let afterDeletion = ModelContext(container)
+        let remaining = try afterDeletion.fetch(FetchDescriptor<Item>())
+        #expect(remaining.map(\.persistentModelID) == [consumedRecordID])
+        #expect(remaining.first?.status == .consumed)
     }
 
     @Test(arguments: ItemStatus.allCases)
