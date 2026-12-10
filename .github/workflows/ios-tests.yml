@@ -175,6 +175,10 @@ jobs:
         run: |
           xcrun simctl bootstatus "$SIMULATOR_ID" -b
 
+      - name: Add product photo to the picker test simulator
+        if: matrix.report == 'ui_rest_report'
+        run: xcrun simctl addmedia "$SIMULATOR_ID" harness/fixtures/product-photo.png
+
       - name: Run tests
         env:
           HARNESS_XCODE_ACTION: test-without-building

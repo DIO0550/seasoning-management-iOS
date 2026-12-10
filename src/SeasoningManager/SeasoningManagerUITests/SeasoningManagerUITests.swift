@@ -891,6 +891,71 @@ final class SeasoningManagerProductUITests: XCTestCase {
     }
 
     @MainActor
+    func testProductPhotoReselectionPersistsAfterRelaunch() throws {
+        let app = makeApplication()
+        app.launch()
+        openRegistration(in: app)
+        let preview = app.images["product-form-photo-preview"]
+        let placeholder = app.descendants(matching: .any)["product-form-photo-placeholder"]
+        XCTAssertTrue(placeholder.appears(within: 5))
+
+        let photoLabel = try selectLibraryPhoto(in: app)
+        XCTAssertTrue(preview.appears(within: 10))
+        try detailElement("product-form-photo-remove", in: app).tap()
+        XCTAssertTrue(placeholder.appears(within: 5))
+        XCTAssertTrue(preview.disappears(within: 5))
+
+        XCTAssertEqual(try selectLibraryPhoto(labeled: photoLabel, in: app), photoLabel)
+        XCTAssertTrue(preview.appears(within: 10))
+        let name = "Photo-\(UUID().uuidString)"
+        let type = "Type"
+        try enterProduct(name: name, type: type, in: app)
+        app.buttons["product-form-save"].tap()
+        XCTAssertTrue(productRow(name: name, type: type, in: app).appears(within: 5))
+
+        app.terminate()
+        app.launch()
+
+        let row = productRow(name: name, type: type, in: app)
+        XCTAssertTrue(row.appears(within: 5))
+        row.tap()
+        openEditing(in: app)
+        assertForm(name: name, type: type, in: app)
+        XCTAssertTrue(preview.appears(within: 10))
+        XCTAssertFalse(placeholder.exists)
+    }
+
+    @MainActor
+    private func selectLibraryPhoto(labeled label: String? = nil, in app: XCUIApplication) throws -> String {
+        try detailElement("product-form-photo-select", in: app).tap()
+        let gridIDs = ["PhotoGridView", "PhotosGridView"]
+        let grid = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", gridIDs as NSArray))
+            .firstMatch
+        let tiles: [XCUIElementQuery]
+        if grid.appears(within: 5) {
+            tiles = [grid.images, grid.cells]
+        } else {
+            // グリッドの識別子が公開されない OS では、写真のアクセシビリティラベルを持つタイルに絞る。
+            let photoLabel = NSPredicate(
+                format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH '写真、' OR label BEGINSWITH '写真,'")
+            tiles = [app.scrollViews.images.matching(photoLabel), app.collectionViews.cells.matching(photoLabel)]
+        }
+
+        let match = label.map { NSPredicate(format: "label == %@", $0) } ?? NSPredicate(format: "label != ''")
+        for query in tiles {
+            let tile = query.matching(match).firstMatch
+            if tile.appears(within: 4), tile.isHittable {
+                let selectedLabel = tile.label
+                tile.tap()
+                return selectedLabel
+            }
+        }
+
+        XCTFail("ピッカーに選択可能な写真がありません。対象: \(label ?? "最初の写真")\n\(app.debugDescription.prefix(10000))")
+        throw FormInputFailure.unavailable
+    }
+
+    @MainActor
     func testProductListOpensDetailsAndReturnsToList() throws {
         let app = makeApplication()
         app.launch()
