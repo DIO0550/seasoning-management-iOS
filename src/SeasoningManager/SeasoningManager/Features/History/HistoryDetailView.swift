@@ -37,7 +37,7 @@ struct HistoryDetailView: View {
                 return false
             }
 
-            return item.status == .consumed
+            return ItemDeletionScope.history.contains(item.status)
         }
     }
 
@@ -140,7 +140,7 @@ struct HistoryDetailView: View {
             return
         }
 
-        switch deletionActions.delete(item, confirmed: true) {
+        switch deletionActions.delete(item, from: .history, confirmed: true) {
         case .success:
             dismiss()
         case .failure(.pendingChanges):

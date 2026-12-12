@@ -1173,12 +1173,76 @@ struct ItemActionsTests {
         )
     }
 
+    @Test(arguments: [
+        (ItemDeletionScope.inventory, "consumed"),
+        (.history, "unopened"), (.history, "inUse"),
+        (.inventory, "futureStatus"), (.history, "futureStatus"),
+    ])
+    func deletionRejectsItemsOutsideItsScope(scope: ItemDeletionScope, rawStatus: String) throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let product = try makeSavedProduct(in: context)
+        let item = try makeSavedItem(in: context, product: product)
+        item.setValue(forKey: \.statusRawValue, to: rawStatus)
+        try context.save()
+        let actions = ItemActions(context: context) { _ in
+            Issue.record("対象外の個体で保存が呼ばれた")
+            return .failure(StoreError.unavailable)
+        }
+
+        guard case .failure(.itemOutsideDeletionScope) = actions.delete(item, from: scope, confirmed: true) else {
+            Issue.record("削除経路に含まれない個体が拒否されなかった")
+            return
+        }
+
+        #expect(!context.hasChanges)
+        let reader = ModelContext(container)
+        let saved = try #require(reader.fetch(FetchDescriptor<Item>()).first)
+        #expect(saved.statusRawValue == rawStatus)
+        #expect(saved.product?.id == product.id)
+    }
+
+    @Test func inventoryDeletionRechecksSelectedRecordAfterAnotherContextConsumesIt() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let product = try makeSavedProduct(in: context)
+        let item = try makeSavedItem(in: context, product: product, status: .inUse)
+        let sibling = Item(id: item.id, product: product)
+        context.insert(sibling)
+        try context.save()
+        let consumedRecordID = item.persistentModelID
+        let unopenedRecordID = sibling.persistentModelID
+        let writer = ModelContext(container)
+        let changed = try #require(
+            writer.fetch(FetchDescriptor<Item>()).first { $0.persistentModelID == consumedRecordID })
+        try ItemActions(context: writer).consume(changed, consumedDate: registrationDate, now: registrationDate).get()
+
+        let actions = ItemActions(context: context)
+        guard case .failure(.itemOutsideDeletionScope) = actions.delete(item, from: .inventory, confirmed: true) else {
+            Issue.record("同じ業務IDの別個体が在庫にあっても、使い切り済みの対象を削除できない")
+            return
+        }
+        let reader = ModelContext(container)
+        let saved = try reader.fetch(FetchDescriptor<Item>())
+        #expect(saved.count == 2)
+        #expect(saved.first { $0.persistentModelID == consumedRecordID }?.status == .consumed)
+        #expect(saved.first { $0.persistentModelID == unopenedRecordID }?.status == .unopened)
+
+        try actions.delete(sibling, from: .inventory, confirmed: true).get()
+
+        let afterDeletion = ModelContext(container)
+        let remaining = try afterDeletion.fetch(FetchDescriptor<Item>())
+        #expect(remaining.map(\.persistentModelID) == [consumedRecordID])
+        #expect(remaining.first?.status == .consumed)
+    }
+
     @Test(arguments: ItemStatus.allCases)
     func unconfirmedDeletionLeavesEverySavedValueAndRelationshipUntouched(_ status: ItemStatus) throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let product = try makeSavedProduct(in: context)
         let other = try makeSavedProduct(in: context, name: "みそ")
+        let scope: ItemDeletionScope = status == .consumed ? .history : .inventory
         let item = try makeSavedItem(in: context, product: product, status: status)
         let sibling = try makeSavedItem(in: context, product: product, status: .consumed)
         let snapshots = [ItemSnapshot(item), ItemSnapshot(sibling)]
@@ -1188,7 +1252,7 @@ struct ItemActionsTests {
             return Result { try context.save() }
         }
 
-        guard case .failure(.deletionNotConfirmed) = actions.delete(item, confirmed: false) else {
+        guard case .failure(.deletionNotConfirmed) = actions.delete(item, from: scope, confirmed: false) else {
             Issue.record("確認前の個体削除が拒否されなかった")
             return
         }
@@ -1211,6 +1275,7 @@ struct ItemActionsTests {
         let context = ModelContext(container)
         let product = try makeSavedProduct(in: context)
         let other = try makeSavedProduct(in: context, name: "みそ")
+        let scope: ItemDeletionScope = status == .consumed ? .history : .inventory
         let item = try makeSavedItem(in: context, product: product, status: status)
         let original = ItemSnapshot(item)
         let productID = product.id
@@ -1230,7 +1295,7 @@ struct ItemActionsTests {
             return Result { try context.save() }
         }
 
-        guard case .failure(.persistence(let error)) = actions.delete(item, confirmed: true) else {
+        guard case .failure(.persistence(let error)) = actions.delete(item, from: scope, confirmed: true) else {
             Issue.record("個体削除の元の保存エラーが返されなかった")
             return
         }
@@ -1254,7 +1319,7 @@ struct ItemActionsTests {
 
         // rollback後も同じ個体を渡し、入力や参照を作り直さずに再試行する。
         shouldFail = false
-        try actions.delete(item, confirmed: true).get()
+        try actions.delete(item, from: scope, confirmed: true).get()
 
         #expect(saveCalls == 2)
         #expect(!context.hasChanges)

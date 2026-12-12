@@ -61,7 +61,7 @@ struct ItemFormState {
             return "ほかの変更が保存されていません。変更が保存されてから、もう一度「保存」を押してください。"
         case .persistence(let underlying):
             return "個体を保存できませんでした。\(underlying.localizedDescription) もう一度「保存」を押してください。"
-        case .itemNotInContext, .deletionNotConfirmed, .validation:
+        case .itemNotInContext, .itemOutsideDeletionScope, .deletionNotConfirmed, .validation:
             return "個体を保存できませんでした。入力内容を確認し、もう一度「保存」を押してください。"
         }
     }

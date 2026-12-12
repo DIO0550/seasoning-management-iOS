@@ -15,3 +15,18 @@ enum ItemStatus: String, CaseIterable, Codable, Sendable {
         }
     }
 }
+
+/// 削除を依頼した画面で扱える状態。未知の保存値はどちらにも属さない。
+enum ItemDeletionScope: Sendable {
+    case inventory
+    case history
+
+    func contains(_ status: ItemStatus?) -> Bool {
+        switch (self, status) {
+        case (.inventory, .unopened), (.inventory, .inUse), (.history, .consumed):
+            true
+        default:
+            false
+        }
+    }
+}
