@@ -12,6 +12,7 @@ struct ProductDetailView: View {
     @State private var deletionError: String?
     private let selection: ProductRecordSelection
     #if DEBUG
+        @Environment(\.showsStoredConsumptionDate) private var showsStoredConsumptionDate
         @Environment(\.calendar) private var calendar
         @Environment(\.locale) private var locale
     #endif
@@ -122,13 +123,7 @@ struct ProductDetailView: View {
 
     #if DEBUG
         private func storedConsumptionDateForUITests(in items: [Item]) -> String? {
-            let arguments = ProcessInfo.processInfo.arguments
-            guard arguments.contains("--ui-test-show-stored-consumption-date"),
-                let storeIndex = arguments.firstIndex(of: "--ui-test-store-id"),
-                arguments.indices.contains(storeIndex + 1),
-                UUID(uuidString: arguments[storeIndex + 1]) != nil,
-                _items.fetchError == nil
-            else {
+            guard showsStoredConsumptionDate, _items.fetchError == nil else {
                 return nil
             }
 

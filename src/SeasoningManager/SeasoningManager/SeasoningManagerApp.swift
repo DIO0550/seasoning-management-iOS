@@ -11,47 +11,43 @@ import SwiftUI
 
 @main
 struct SeasoningManagerApp: App {
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-            Product.self,
-        ])
+    private let sharedModelContainer: ModelContainer
+    #if DEBUG
+        private let testLaunch = UITestLaunchConfiguration(arguments: ProcessInfo.processInfo.arguments)
+    #endif
+
+    init() {
+        let schema = Schema([Item.self, Product.self])
         do {
-            return try SeasoningManagerApp.makeContainer(for: schema)
+            #if DEBUG
+                if let testLaunch {
+                    sharedModelContainer = try Self.makeTestContainer(for: schema, launch: testLaunch)
+                    return
+                }
+            #endif
+
+            let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false, cloudKitDatabase: .none)
+            sharedModelContainer = try ModelContainer(for: schema, configurations: [configuration])
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
-    }()
-
-    private static func makeContainer(for schema: Schema) throws -> ModelContainer {
-        #if DEBUG
-            let arguments = ProcessInfo.processInfo.arguments
-            if let optionIndex = arguments.firstIndex(of: "--ui-test-store-id"),
-                arguments.indices.contains(optionIndex + 1),
-                let storeID = UUID(uuidString: arguments[optionIndex + 1])
-            {
-                // テストごとに分離し、同じテスト内の再起動では同じストアを読む。
-                let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("SeasoningManagerUITests-\(storeID.uuidString).store")
-                let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
-                let container = try ModelContainer(for: schema, configurations: [configuration])
-                if arguments.contains("--ui-test-duplicate-product-ids") {
-                    try seedProductsWithDuplicateIDs(in: container.mainContext)
-                }
-
-                return container
-            }
-        #endif
-
-        let configuration = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: false,
-            cloudKitDatabase: .none
-        )
-        return try ModelContainer(for: schema, configurations: [configuration])
     }
 
     #if DEBUG
+        private static func makeTestContainer(for schema: Schema, launch: UITestLaunchConfiguration) throws
+            -> ModelContainer
+        {
+            // テストごとに分離し、同じテスト内の再起動では同じストアを読む。
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("SeasoningManagerUITests-\(launch.storeID.uuidString).store")
+            let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            let container = try ModelContainer(for: schema, configurations: [configuration])
+            if launch.seedsDuplicateProductIDs {
+                try seedProductsWithDuplicateIDs(in: container.mainContext)
+            }
+            return container
+        }
+
         private static func seedProductsWithDuplicateIDs(in context: ModelContext) throws {
             // 同じ隔離ストアを再度開いても、保存済みの商品を増やしたり上書きしたりしない。
             guard try context.fetchCount(FetchDescriptor<Product>()) == 0 else {
@@ -70,7 +66,13 @@ struct SeasoningManagerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            #if DEBUG
+                ContentView()
+                    .environment(\.itemActionFactory, testLaunch?.itemActions ?? ItemActionFactory())
+                    .environment(\.showsStoredConsumptionDate, testLaunch?.showsStoredConsumptionDate ?? false)
+            #else
+                ContentView()
+            #endif
         }
         .modelContainer(sharedModelContainer)
     }
