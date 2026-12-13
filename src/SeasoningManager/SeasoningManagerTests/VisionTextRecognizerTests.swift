@@ -68,6 +68,49 @@ struct VisionTextRecognizerTests {
         }
     }
 
+    // 1画素1ビットで約3MiBに抑え、実際の上限を前後1画素の差で検証する。
+    private func monochromeImage(width: Int, height: Int) throws -> UIImage {
+        let rowBytes = (width + 7) / 8
+        let data = Data(repeating: 0, count: rowBytes * height)
+        let provider = try #require(CGDataProvider(data: data as CFData))
+        let pixels = try #require(
+            CGImage(
+                width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: rowBytes,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+            )
+        )
+        return UIImage(cgImage: pixels, scale: 2, orientation: .up)
+    }
+
+    @Test(arguments: [(4_999, 5_001), (5_000, 5_000)])
+    func acceptsImagesJustBelowAndAtPixelLimit(width: Int, height: Int) async throws {
+        let source = try monochromeImage(width: width, height: height)
+        var analyses = 0
+        let recognizer = VisionTextRecognizer { _, _ in
+            analyses += 1
+            return []
+        }
+
+        let result = await recognizer.recognize(source) {}
+        #expect(try result.get().isEmpty)
+        #expect(analyses == 1)
+    }
+
+    @Test func onePixelOverLimitFailsBeforeRecognitionStarts() async throws {
+        let source = try monochromeImage(width: 4_901, height: 5_101)
+        let recognizer = VisionTextRecognizer { _, _ in
+            Issue.record("画素数の上限を超える画像を解析した")
+            return []
+        }
+        let result = await recognizer.recognize(source) { Issue.record("画素数超過で認識開始を通知した") }
+
+        guard case .failure(.imageTooLarge) = result else {
+            Issue.record("25,000,001画素の画像を画素数超過として拒否しなかった")
+            return
+        }
+    }
+
     @Test(arguments: [
         (UIImage.Orientation.up, CGImagePropertyOrientation.up),
         (.down, .down),
@@ -135,24 +178,39 @@ struct VisionTextRecognizerTests {
         }
     }
 
-    #if !targetEnvironment(simulator)
-        @Test func visionReadsTextInUpperHalfOfImage() async throws {
-            let size = CGSize(width: 640, height: 400)
-            let source = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor.white.setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                ("SALT" as NSString).draw(
-                    at: CGPoint(x: 80, y: 40),
-                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.black]
-                )
-            }
-
-            let result = await VisionTextRecognizer().recognize(source) {}
-            let lines = try result.get()
-            let line = try #require(lines.first { $0.text.uppercased().contains("SALT") })
-            #expect(!line.boundingBox.isEmpty)
-            #expect(line.boundingBox.midY > 0.5)
-            #expect(CGRect(x: 0, y: 0, width: 1, height: 1).contains(line.boundingBox))
+    @Test func visionReadsJapaneseAndSmallDateAtTheirUprightPositions() async throws {
+        let size = CGSize(width: 1600, height: 2000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let mirrored = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            // 左右反転して描き、画像の向きを反映すると日本語が左上、日付が右下になる。
+            context.cgContext.translateBy(x: size.width, y: 0)
+            context.cgContext.scaleBy(x: -1, y: 1)
+            ("賞味期限" as NSString).draw(
+                at: CGPoint(x: 160, y: 250),
+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.black]
+            )
+            // 数字の高さは約40画素で画像高の約2%。
+            ("2026.09.28" as NSString).draw(
+                at: CGPoint(x: 1040, y: 1460),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 54, weight: .medium),
+                    .foregroundColor: UIColor.black,
+                ]
+            )
         }
-    #endif
+        let pixels = try #require(mirrored.cgImage)
+        let source = UIImage(cgImage: pixels, scale: 1, orientation: .upMirrored)
+
+        let result = await VisionTextRecognizer().recognize(source) {}
+        let lines = try result.get()
+        let label = try #require(lines.first { $0.text == "賞味期限" })
+        let date = try #require(lines.first { $0.text == "2026.09.28" })
+        #expect(!label.boundingBox.isEmpty)
+        #expect(!date.boundingBox.isEmpty)
+        #expect(CGRect(x: 0.05, y: 0.75, width: 0.35, height: 0.2).contains(label.boundingBox))
+        #expect(CGRect(x: 0.6, y: 0.18, width: 0.3, height: 0.15).contains(date.boundingBox))
+    }
 }

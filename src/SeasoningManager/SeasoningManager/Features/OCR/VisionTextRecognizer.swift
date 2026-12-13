@@ -20,6 +20,7 @@ nonisolated struct RecognizedTextLine: Equatable, Sendable {
 
 nonisolated enum RecognitionFailure: Error, Sendable {
     case invalidImage
+    case imageTooLarge
     case analysis(any Error)
     case cancelled
 }
@@ -28,6 +29,8 @@ nonisolated struct VisionTextRecognizer {
     typealias Observation = (text: String, boundingBox: CGRect)
     typealias Analysis = @MainActor (CGImage, CGImagePropertyOrientation) async throws -> [Observation]
 
+    // 24MPの撮影画像を受け付けつつ、Visionへ渡す画素数を制限する。4バイト/画素なら約95MiB。
+    private static let maximumPixelCount = 25_000_000
     private let analyze: Analysis
 
     init() {
@@ -48,8 +51,13 @@ nonisolated struct VisionTextRecognizer {
         guard !Task.isCancelled else {
             return .failure(.cancelled)
         }
-        guard let pixels = image.cgImage, let orientation = image.imageOrientation.visionOrientation else {
+        guard let pixels = image.cgImage, pixels.width > 0, pixels.height > 0,
+            let orientation = image.imageOrientation.visionOrientation
+        else {
             return .failure(.invalidImage)
+        }
+        guard pixels.width <= Self.maximumPixelCount / pixels.height else {
+            return .failure(.imageTooLarge)
         }
 
         onRecognizing()
@@ -74,6 +82,8 @@ nonisolated struct VisionTextRecognizer {
         var request = RecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = [Locale.Language(identifier: "ja-JP"), Locale.Language(identifier: "en-US")]
+        // パッケージ全体を写したとき、画像高の約2%しかない期限印字も認識対象にする。
+        request.minimumTextHeightFraction = 0.01
 
         let observations = try await request.perform(on: image, orientation: orientation)
         return observations.map { ($0.transcript, $0.boundingBox.cgRect) }
