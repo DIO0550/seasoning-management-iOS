@@ -1,0 +1,153 @@
+{
+  "version": 2,
+  "pr": 167,
+  "headBranch": "codex/issue-41-vision-text-recognition",
+  "baseBranch": "master",
+  "mergeBase": "f1162af92b29f68b6c285ca51054a3acb6d95c2d",
+  "head": "49a17dcd89bf4231ba628f86d05a8a7b77a4e869",
+  "groups": [
+    {
+      "label": "単体テスト",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 216,
+          "deletions": 0,
+          "changed": true,
+          "target": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift"
+        }
+      ]
+    },
+    {
+      "label": "アプリ(その他)",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 117,
+          "deletions": 0,
+          "changed": true,
+          "target": null
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "acceptsImagesJustBelowAndAtPixelLimit"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "analysisCancellationIsReportedEvenWhenTaskIsActive"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "analysisFailurePreservesTheOriginalError"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "announcesRecognitionBeforeAnalysisAndKeepsTextAtEachPosition"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "cancellationDiscardsLateSuccess"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "cancelledRequestDoesNotStartRecognition"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "forwardsOrientationAndOriginalPixels"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "invalidImageDoesNotStartRecognition"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "noReadableTextIsAnEmptySuccess"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "onePixelOverLimitFailsBeforeRecognitionStarts"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+        "name": "visionReadsJapaneseAndSmallDateAtTheirUprightPositions"
+      }
+    ],
+    "removed": [],
+    "files": [
+      "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift"
+    ]
+  },
+  "commits": [
+    {
+      "sha": "82424e23e55ee7d78411c41628591b4b6556d583",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-13T10:29:44+09:00",
+      "subject": "Visionで静止画の文字と位置を端末内で読み取る (#41)",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 107,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,107 @@\n+import Foundation\n+import ImageIO\n+import UIKit\n+import Vision\n+\n+nonisolated struct RecognizedTextLine: Equatable, Sendable {\n+    let text: String\n+    /// 画像の向きを反映した後の左下を原点とし、幅・高さをそれぞれ1とする矩形。\n+    let boundingBox: CGRect\n+\n+    init?(text: String, boundingBox: CGRect) {\n+        guard !text.allSatisfy(\\.isWhitespace) else {\n+            return nil\n+        }\n+\n+        self.text = text\n+        self.boundingBox = boundingBox\n+    }\n+}\n+\n+nonisolated enum RecognitionFailure: Error, Sendable {\n+    case invalidImage\n+    case analysis(any Error)\n+    case cancelled\n+}\n+\n+nonisolated struct VisionTextRecognizer {\n+    typealias Observation = (text: String, boundingBox: CGRect)\n+    typealias Analysis = @MainActor (CGImage, CGImagePropertyOrientation) async throws -> [Observation]\n+\n+    private let analyze: Analysis\n+\n+    init() {\n+        analyze = { image, orientation in\n+            try await Self.performRequest(on: image, orientation: orientation)\n+        }\n+    }\n+\n+    init(analyze: @escaping Analysis) {\n+        self.analyze = analyze\n+    }\n+\n+    /// 解析を始める直前に一度通知し、読めた行がなければ空配列を成功として返す。\n+    @MainActor\n+    func recognize(\n+        _ image: UIImage, onRecognizing: @MainActor () -> Void\n+    ) async -> Result<[RecognizedTextLine], RecognitionFailure> {\n+        guard !Task.isCancelled else {\n+            return .failure(.cancelled)\n+        }\n+        guard let pixels = image.cgImage, let orientation = image.imageOrientation.visionOrientation else {\n+            return .failure(.invalidImage)\n+        }\n+\n+        onRecognizing()\n+        do {\n+            try Task.checkCancellation()\n+            let observations = try await analyze(pixels, orientation)\n+            try Task.checkCancellation()\n+            let lines = observations.compactMap { RecognizedTextLine(text: $0.text, boundingBox: $0.boundingBox) }\n+            return .success(lines)\n+        } catch {\n+            guard !Task.isCancelled, !(error is CancellationError) else {\n+                return .failure(.cancelled)\n+            }\n+            return .failure(.analysis(error))\n+        }\n+    }\n+\n+    @concurrent\n+    private static func performRequest(\n+        on image: CGImage, orientation: CGImagePropertyOrientation\n+    ) async throws -> [Observation] {\n+        var request = RecognizeTextRequest()\n+        request.recognitionLevel = .accurate\n+        request.recognitionLanguages = [Locale.Language(identifier: \"ja-JP\"), Locale.Language(identifier: \"en-US\")]\n+\n+        let observations = try await request.perform(on: image, orientation: orientation)\n+        return observations.map { ($0.transcript, $0.boundingBox.cgRect) }\n+    }\n+}\n+\n+extension UIImage.Orientation {\n+    // UIKit と Image I/O では同じ向きでも列挙値の番号が異なる。\n+    fileprivate var visionOrientation: CGImagePropertyOrientation? {\n+        switch self {\n+        case .up:\n+            return .up\n+        case .down:\n+            return .down\n+        case .left:\n+            return .left\n+        case .right:\n+            return .right\n+        case .upMirrored:\n+            return .upMirrored\n+        case .downMirrored:\n+            return .downMirrored\n+        case .leftMirrored:\n+            return .leftMirrored\n+        case .rightMirrored:\n+            return .rightMirrored\n+        @unknown default:\n+            return nil\n+        }\n+    }\n+}",
+          "patchLines": 108,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 158,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,158 @@\n+import Foundation\n+import ImageIO\n+import Testing\n+import UIKit\n+\n+@testable import SeasoningManager\n+\n+@MainActor\n+struct VisionTextRecognizerTests {\n+    private func image() -> UIImage {\n+        UIGraphicsImageRenderer(size: CGSize(width: 24, height: 16)).image { _ in }\n+    }\n+\n+    @Test func announcesRecognitionBeforeAnalysisAndKeepsTextAtEachPosition() async throws {\n+        let top = CGRect(x: 0.1, y: 0.8, width: 0.6, height: 0.1)\n+        let middle = CGRect(x: 0.1, y: 0.5, width: 0.7, height: 0.1)\n+        let bottom = CGRect(x: 0.3, y: 0.1, width: 0.4, height: 0.2)\n+        var events: [String] = []\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            events.append(\"解析\")\n+            return [(\" しょうゆ \", top), (\"　\", .zero), (\"2026.09.28\", middle), (\" しょうゆ \", bottom)]\n+        }\n+\n+        let result = await recognizer.recognize(image()) { events.append(\"開始\") }\n+        let lines = try result.get()\n+\n+        #expect(events == [\"開始\", \"解析\"])\n+        #expect(lines.map(\\.text) == [\" しょうゆ \", \"2026.09.28\", \" しょうゆ \"])\n+        #expect(lines.map(\\.boundingBox) == [top, middle, bottom])\n+    }\n+\n+    @Test(arguments: [[String](), [\"\", \" \\t\\n\", \"　\"]])\n+    func noReadableTextIsAnEmptySuccess(_ texts: [String]) async throws {\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            texts.map { ($0, CGRect.zero) }\n+        }\n+        var starts = 0\n+        let result = await recognizer.recognize(image()) { starts += 1 }\n+\n+        #expect(starts == 1)\n+        #expect(try result.get().isEmpty)\n+    }\n+\n+    @Test func analysisFailurePreservesTheOriginalError() async {\n+        let cause = NSError(domain: \"TestRecognition\", code: 42)\n+        let recognizer = VisionTextRecognizer { _, _ in throw cause }\n+        var starts = 0\n+        let result = await recognizer.recognize(image()) { starts += 1 }\n+\n+        #expect(starts == 1)\n+        guard case .failure(.analysis(let error)) = result else {\n+            Issue.record(\"解析失敗を文字なしや取消と区別できなかった\")\n+            return\n+        }\n+        #expect((error as NSError) === cause)\n+    }\n+\n+    @Test func invalidImageDoesNotStartRecognition() async {\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            Issue.record(\"画素を取得できない画像を解析した\")\n+            return []\n+        }\n+        let result = await recognizer.recognize(UIImage()) { Issue.record(\"無効な画像で認識開始を通知した\") }\n+\n+        guard case .failure(.invalidImage) = result else {\n+            Issue.record(\"無効な画像を拒否しなかった\")\n+            return\n+        }\n+    }\n+\n+    @Test(arguments: [\n+        (UIImage.Orientation.up, CGImagePropertyOrientation.up),\n+        (.down, .down),\n+        (.left, .left),\n+        (.right, .right),\n+        (.upMirrored, .upMirrored),\n+        (.downMirrored, .downMirrored),\n+        (.leftMirrored, .leftMirrored),\n+        (.rightMirrored, .rightMirrored),\n+    ])\n+    func forwardsOrientationAndOriginalPixels(\n+        _ orientation: UIImage.Orientation, _ expected: CGImagePropertyOrientation\n+    ) async throws {\n+        let pixels = try #require(image().cgImage)\n+        let source = UIImage(cgImage: pixels, scale: 2, orientation: orientation)\n+        var orientations: [CGImagePropertyOrientation] = []\n+        let recognizer = VisionTextRecognizer { input, direction in\n+            #expect(input === pixels)\n+            orientations.append(direction)\n+            return []\n+        }\n+\n+        let result = await recognizer.recognize(source) {}\n+        #expect(try result.get().isEmpty)\n+        #expect(orientations == [expected])\n+    }\n+\n+    @Test func cancelledRequestDoesNotStartRecognition() async {\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            Issue.record(\"取消済みの画像を解析した\")\n+            return []\n+        }\n+        let task = Task {\n+            withUnsafeCurrentTask { $0?.cancel() }\n+            return await recognizer.recognize(image()) { Issue.record(\"取消後に認識開始を通知した\") }\n+        }\n+\n+        guard case .failure(.cancelled) = await task.value else {\n+            Issue.record(\"開始前の取消を通知しなかった\")\n+            return\n+        }\n+    }\n+\n+    @Test func analysisCancellationIsReportedEvenWhenTaskIsActive() async {\n+        let recognizer = VisionTextRecognizer { _, _ in throw CancellationError() }\n+        let result = await recognizer.recognize(image()) {}\n+\n+        #expect(!Task.isCancelled)\n+        guard case .failure(.cancelled) = result else {\n+            Issue.record(\"解析側の取消を解析失敗と区別できなかった\")\n+            return\n+        }\n+    }\n+\n+    @Test func cancellationDiscardsLateSuccess() async {\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            withUnsafeCurrentTask { $0?.cancel() }\n+            return [(\"塩\", CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2))]\n+        }\n+        let task = Task { await recognizer.recognize(image()) {} }\n+\n+        guard case .failure(.cancelled) = await task.value else {\n+            Issue.record(\"取消後に届いた結果を破棄しなかった\")\n+            return\n+        }\n+    }\n+\n+    #if !targetEnvironment(simulator)\n+        @Test func visionReadsTextInUpperHalfOfImage() async throws {\n+            let size = CGSize(width: 640, height: 400)\n+            let source = UIGraphicsImageRenderer(size: size).image { context in\n+                UIColor.white.setFill()\n+                context.fill(CGRect(origin: .zero, size: size))\n+                (\"SALT\" as NSString).draw(\n+                    at: CGPoint(x: 80, y: 40),\n+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.black]\n+                )\n+            }\n+\n+            let result = await VisionTextRecognizer().recognize(source) {}\n+            let lines = try result.get()\n+            let line = try #require(lines.first { $0.text.uppercased().contains(\"SALT\") })\n+            #expect(!line.boundingBox.isEmpty)\n+            #expect(line.boundingBox.midY > 0.5)\n+            #expect(CGRect(x: 0, y: 0, width: 1, height: 1).contains(line.boundingBox))\n+        }\n+    #endif\n+}",
+          "patchLines": 159,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "49a17dcd89bf4231ba628f86d05a8a7b77a4e869",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-13T10:37:45+09:00",
+      "subject": "小さな期限印字を認識対象に含めて画素数を制限し、鏡像で位置を検証する",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 11,
+          "deletions": 1,
+          "patch": "@@ -20,6 +20,7 @@ nonisolated struct RecognizedTextLine: Equatable, Sendable {\n \n nonisolated enum RecognitionFailure: Error, Sendable {\n     case invalidImage\n+    case imageTooLarge\n     case analysis(any Error)\n     case cancelled\n }\n@@ -28,6 +29,8 @@ nonisolated struct VisionTextRecognizer {\n     typealias Observation = (text: String, boundingBox: CGRect)\n     typealias Analysis = @MainActor (CGImage, CGImagePropertyOrientation) async throws -> [Observation]\n \n+    // 24MPの撮影画像を受け付けつつ、Visionへ渡す画素数を制限する。4バイト/画素なら約95MiB。\n+    private static let maximumPixelCount = 25_000_000\n     private let analyze: Analysis\n \n     init() {\n@@ -48,9 +51,14 @@ nonisolated struct VisionTextRecognizer {\n         guard !Task.isCancelled else {\n             return .failure(.cancelled)\n         }\n-        guard let pixels = image.cgImage, let orientation = image.imageOrientation.visionOrientation else {\n+        guard let pixels = image.cgImage, pixels.width > 0, pixels.height > 0,\n+            let orientation = image.imageOrientation.visionOrientation\n+        else {\n             return .failure(.invalidImage)\n         }\n+        guard pixels.width <= Self.maximumPixelCount / pixels.height else {\n+            return .failure(.imageTooLarge)\n+        }\n \n         onRecognizing()\n         do {\n@@ -74,6 +82,8 @@ nonisolated struct VisionTextRecognizer {\n         var request = RecognizeTextRequest()\n         request.recognitionLevel = .accurate\n         request.recognitionLanguages = [Locale.Language(identifier: \"ja-JP\"), Locale.Language(identifier: \"en-US\")]\n+        // パッケージ全体を写したとき、画像高の約2%しかない期限印字も認識対象にする。\n+        request.minimumTextHeightFraction = 0.01\n \n         let observations = try await request.perform(on: image, orientation: orientation)\n         return observations.map { ($0.transcript, $0.boundingBox.cgRect) }",
+          "patchLines": 42,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/VisionTextRecognizerTests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 78,
+          "deletions": 20,
+          "patch": "@@ -68,6 +68,49 @@ struct VisionTextRecognizerTests {\n         }\n     }\n \n+    // 1画素1ビットで約3MiBに抑え、実際の上限を前後1画素の差で検証する。\n+    private func monochromeImage(width: Int, height: Int) throws -> UIImage {\n+        let rowBytes = (width + 7) / 8\n+        let data = Data(repeating: 0, count: rowBytes * height)\n+        let provider = try #require(CGDataProvider(data: data as CFData))\n+        let pixels = try #require(\n+            CGImage(\n+                width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: rowBytes,\n+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),\n+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent\n+            )\n+        )\n+        return UIImage(cgImage: pixels, scale: 2, orientation: .up)\n+    }\n+\n+    @Test(arguments: [(4_999, 5_001), (5_000, 5_000)])\n+    func acceptsImagesJustBelowAndAtPixelLimit(width: Int, height: Int) async throws {\n+        let source = try monochromeImage(width: width, height: height)\n+        var analyses = 0\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            analyses += 1\n+            return []\n+        }\n+\n+        let result = await recognizer.recognize(source) {}\n+        #expect(try result.get().isEmpty)\n+        #expect(analyses == 1)\n+    }\n+\n+    @Test func onePixelOverLimitFailsBeforeRecognitionStarts() async throws {\n+        let source = try monochromeImage(width: 4_901, height: 5_101)\n+        let recognizer = VisionTextRecognizer { _, _ in\n+            Issue.record(\"画素数の上限を超える画像を解析した\")\n+            return []\n+        }\n+        let result = await recognizer.recognize(source) { Issue.record(\"画素数超過で認識開始を通知した\") }\n+\n+        guard case .failure(.imageTooLarge) = result else {\n+            Issue.record(\"25,000,001画素の画像を画素数超過として拒否しなかった\")\n+            return\n+        }\n+    }\n+\n     @Test(arguments: [\n         (UIImage.Orientation.up, CGImagePropertyOrientation.up),\n         (.down, .down),\n@@ -135,24 +178,39 @@ struct VisionTextRecognizerTests {\n         }\n     }\n \n-    #if !targetEnvironment(simulator)\n-        @Test func visionReadsTextInUpperHalfOfImage() async throws {\n-            let size = CGSize(width: 640, height: 400)\n-            let source = UIGraphicsImageRenderer(size: size).image { context in\n-                UIColor.white.setFill()\n-                context.fill(CGRect(origin: .zero, size: size))\n-                (\"SALT\" as NSString).draw(\n-                    at: CGPoint(x: 80, y: 40),\n-                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.black]\n-                )\n-            }\n-\n-            let result = await VisionTextRecognizer().recognize(source) {}\n-            let lines = try result.get()\n-            let line = try #require(lines.first { $0.text.uppercased().contains(\"SALT\") })\n-            #expect(!line.boundingBox.isEmpty)\n-            #expect(line.boundingBox.midY > 0.5)\n-            #expect(CGRect(x: 0, y: 0, width: 1, height: 1).contains(line.boundingBox))\n-        }\n-    #endif\n+    @Test func visionReadsJapaneseAndSmallDateAtTheirUprightPositions() async throws {\n+        let size = CGSize(width: 1600, height: 2000)\n+        let format = UIGraphicsImageRendererFormat()\n+        format.scale = 1\n+        let mirrored = UIGraphicsImageRenderer(size: size, format: format).image { context in\n+            UIColor.white.setFill()\n+            context.fill(CGRect(origin: .zero, size: size))\n+            // 左右反転して描き、画像の向きを反映すると日本語が左上、日付が右下になる。\n+            context.cgContext.translateBy(x: size.width, y: 0)\n+            context.cgContext.scaleBy(x: -1, y: 1)\n+            (\"賞味期限\" as NSString).draw(\n+                at: CGPoint(x: 160, y: 250),\n+                withAttributes: [.font: UIFont.boldSystemFont(ofSize: 96), .foregroundColor: UIColor.black]\n+            )\n+            // 数字の高さは約40画素で画像高の約2%。\n+            (\"2026.09.28\" as NSString).draw(\n+                at: CGPoint(x: 1040, y: 1460),\n+                withAttributes: [\n+                    .font: UIFont.systemFont(ofSize: 54, weight: .medium),\n+                    .foregroundColor: UIColor.black,\n+                ]\n+            )\n+        }\n+        let pixels = try #require(mirrored.cgImage)\n+        let source = UIImage(cgImage: pixels, scale: 1, orientation: .upMirrored)\n+\n+        let result = await VisionTextRecognizer().recognize(source) {}\n+        let lines = try result.get()\n+        let label = try #require(lines.first { $0.text == \"賞味期限\" })\n+        let date = try #require(lines.first { $0.text == \"2026.09.28\" })\n+        #expect(!label.boundingBox.isEmpty)\n+        #expect(!date.boundingBox.isEmpty)\n+        #expect(CGRect(x: 0.05, y: 0.75, width: 0.35, height: 0.2).contains(label.boundingBox))\n+        #expect(CGRect(x: 0.6, y: 0.18, width: 0.3, height: 0.15).contains(date.boundingBox))\n+    }\n }",
+          "patchLines": 110,
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "dependencies": []
+}
