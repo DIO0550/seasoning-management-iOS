@@ -1,0 +1,588 @@
+{
+  "version": 1,
+  "sha": "cda0c1499d4d704f4aaaa04cc7b72eaad2389306",
+  "issue": 46,
+  "overview": {
+    "title": "同じ印字をまとめ、商品名の候補を認識順に残す",
+    "lead": "「みりん」がラベルの上下に印刷されていても、候補は1件です。最初に読み取った行の文字列と位置を残し、容量や宣伝文を含む別の行も選択肢として保ちます。",
+    "before": [
+      {
+        "text": "画像から読み取った行には、それぞれの原文と位置がありました。異なる位置にある同じ印字も別の行として届きます。"
+      }
+    ],
+    "after": [
+      {
+        "text": "認識した行が0件なら、候補も0件です。"
+      },
+      {
+        "text": "前後の空白と改行を除いて同じになる行は、最初の行だけを残します。",
+        "message": "choose"
+      },
+      {
+        "text": "文字の途中にある空白は区別します。どれを商品名にするかは自動で決めません。"
+      }
+    ],
+    "highlights": [
+      {
+        "title": "比較用の文字列と元の印字",
+        "text": "前後を整えた `key` は重複の判定にだけ使います。文字列と画像内の位置は、同じ行の組み合わせを維持します。",
+        "go": {
+          "kind": "file",
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift"
+        }
+      },
+      {
+        "title": "離れた場所にある同じ印字",
+        "text": "「本醸造」を挟んで上下に現れる「みりん」で、最後の位置を誤って残す変更を見つけます。",
+        "go": {
+          "kind": "file",
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift"
+        }
+      }
+    ]
+  },
+  "features": [
+    {
+      "id": "ocr",
+      "label": "商品名の候補",
+      "role": "パッケージから読み取った行を、後で利用者が選べる単位に整理します。"
+    }
+  ],
+  "layerRoles": [
+    {
+      "layer": "アプリ(その他)",
+      "role": "商品名を読み取るときに限り、重複する印字をまとめます。"
+    },
+    {
+      "layer": "単体テスト",
+      "role": "カメラや画像解析を使わず、認識後の行を入力にして候補の内容と順序を確かめます。"
+    }
+  ],
+  "concepts": [
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+      "name": "商品名候補の抽出",
+      "role": "前後の空白を無視して初出の行を残します。",
+      "change": "認識結果を受け取り、原文と矩形を持つ配列を返す処理を追加しました。",
+      "feature": "ocr"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+      "name": "印字と候補の照合",
+      "role": "入力と期待する候補を用意し、行の順序・原文・位置を検証します。",
+      "change": "3つのテストで合計6通りの入力を扱います。",
+      "feature": "ocr"
+    }
+  ],
+  "messages": [
+    {
+      "id": "choose",
+      "from": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+      "kind": "qry",
+      "name": "認識した行から候補を取り出す",
+      "code": "ProductNameCandidates.extract(from: [first, other, repeated])",
+      "via": "call",
+      "payload": "原文と位置を持つ認識行の配列",
+      "returns": "同じ印字の初出を認識順に並べた配列",
+      "status": "added"
+    }
+  ],
+  "flows": [
+    {
+      "id": "check",
+      "label": "離れた重複を含む入力で候補を確認する",
+      "steps": [
+        "choose"
+      ]
+    }
+  ],
+  "commitStories": [
+    {
+      "sha": "cda0c1499d4d704f4aaaa04cc7b72eaad2389306",
+      "phase": "revise",
+      "role": "矩形を定義するモジュールをテストで明示する",
+      "why": "初回の iOS ビルドでは、テストの CGRect の初期化と .zero の参照でコンパイルが止まりました。Xcode の設定に合わせて定義元の CoreGraphics を直接読み込んでいます。",
+      "review": [
+        "変更箇所はテストファイル先頭の import だけです。初出の文字列と位置を検証する条件は維持しています。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+          "start": 1,
+          "end": 1,
+          "text": "この行を追加して CGRect の初期化処理と .zero の定義を見えるようにします。"
+        }
+      ]
+    },
+    {
+      "sha": "a33566c589b80228acb3c13e23ea9bf9e6f7ae39",
+      "phase": "core",
+      "role": "商品名を選ぶ前に重複だけを整理する",
+      "why": "同じ印字の位置が異なることは、賞味期限と周囲のラベルの対応を調べるときに意味があります。共通の認識処理が返す行はすべて保持し、商品名の候補を作る段階でまとめます。",
+      "flows": [
+        "check"
+      ],
+      "review": [
+        "比較に使う前後の空白を取り除いても、最初の行の原文と位置が変わらないこと。",
+        "容量や宣伝文も残り、途中の空白の違いが失われないこと。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+          "start": 6,
+          "end": 9,
+          "text": "一度の呼び出しで見た文字列を覚えます。別の写真を処理するときは空の集合から始まります。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+          "start": 14,
+          "end": 14,
+          "text": "この文字列を今回初めて挿入できたときだけ、元の行を通します。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+          "start": 25,
+          "end": 33,
+          "text": "上下で矩形を変えたので、後ろの行に差し替わると文字が同じでも一致しません。"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "cases",
+      "file": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+      "label": "商品名候補と印字位置"
+    }
+  ],
+  "tests": [
+    {
+      "id": "empty",
+      "suite": "cases",
+      "name": "noRecognizedLinesYieldsNoCandidates",
+      "techniques": [
+        "boundary"
+      ],
+      "why": "認識に成功しても読める印字がない場合があります。",
+      "given": "認識行が0件です。",
+      "when": "空の配列から候補を抽出します。",
+      "then": "代わりの文字列を作らず、空の配列を返します。",
+      "commit": "a33566c589b80228acb3c13e23ea9bf9e6f7ae39",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+        "start": 7,
+        "end": 9,
+        "text": "    @Test func noRecognizedLinesYieldsNoCandidates() {\n        #expect(ProductNameCandidates.extract(from: []).isEmpty)\n    }"
+      },
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift"
+      ],
+      "covers": [
+        "choose"
+      ]
+    },
+    {
+      "id": "distinct",
+      "suite": "cases",
+      "name": "keepsDistinctLinesInRecognitionOrder",
+      "techniques": [
+        "equivalence"
+      ],
+      "why": "商品名の自動決定、並べ替え、内部空白の削除によって選べる行が減るのを防ぎます。",
+      "given": "異なる4行のパッケージと、単語間の空白だけが異なる2行を個別に用意します。",
+      "when": "それぞれの配列を渡します。",
+      "then": "返った配列は、入力と同じ行を同じ順序で持ちます。",
+      "values": {
+        "columns": [
+          "入力した印字",
+          "期待する候補"
+        ],
+        "rows": [
+          {
+            "cells": [
+              "北の蔵 ／ 丸大豆しょうゆ ／ 500 mL ／ 香り豊か",
+              "この順に4件"
+            ]
+          },
+          {
+            "cells": [
+              "だし しょうゆ ／ だししょうゆ",
+              "途中の空白を区別して2件"
+            ]
+          }
+        ]
+      },
+      "commit": "a33566c589b80228acb3c13e23ea9bf9e6f7ae39",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+        "start": 11,
+        "end": 21,
+        "text": "    @Test(arguments: [\n        [\"北の蔵\", \"丸大豆しょうゆ\", \"500 mL\", \"香り豊か\"],\n        [\"だし しょうゆ\", \"だししょうゆ\"],\n    ])\n    func keepsDistinctLinesInRecognitionOrder(_ texts: [String]) throws {\n        let lines = try texts.map { text in\n            try #require(RecognizedTextLine(text: text, boundingBox: .zero))\n        }\n\n        #expect(ProductNameCandidates.extract(from: lines) == lines)\n    }"
+      },
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift"
+      ],
+      "covers": [
+        "choose"
+      ]
+    },
+    {
+      "id": "duplicates",
+      "suite": "cases",
+      "name": "keepsFirstTextAndPositionForRepeatedLines",
+      "techniques": [
+        "equivalence",
+        "boundary"
+      ],
+      "why": "隣り合う行だけを比較する実装や、最後の矩形で上書きする実装を検出します。",
+      "given": "上側の「みりん」は先頭に全角空白、末尾に半角空白があります。間に「本醸造」を置きます。",
+      "when": "下側に同じ表記、空白なし、タブと改行付きのいずれかを置いて抽出します。",
+      "then": "上側の原文と位置がそのまま残り、次に「本醸造」が続きます。",
+      "commit": "a33566c589b80228acb3c13e23ea9bf9e6f7ae39",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+        "start": 23,
+        "end": 34,
+        "emphasis": [
+          {
+            "start": 31,
+            "end": 33
+          }
+        ],
+        "text": "    @Test(arguments: [\"　みりん \", \"みりん\", \"\\tみりん\\n\"])\n    func keepsFirstTextAndPositionForRepeatedLines(_ repeatedText: String) throws {\n        let top = CGRect(x: 0.2, y: 0.8, width: 0.6, height: 0.1)\n        let bottom = CGRect(x: 0.3, y: 0.1, width: 0.4, height: 0.1)\n        let first = try #require(RecognizedTextLine(text: \"　みりん \", boundingBox: top))\n        let other = try #require(RecognizedTextLine(text: \"本醸造\", boundingBox: .zero))\n        let repeated = try #require(RecognizedTextLine(text: repeatedText, boundingBox: bottom))\n\n        let candidates = ProductNameCandidates.extract(from: [first, other, repeated])\n\n        #expect(candidates == [first, other])\n    }"
+      },
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift"
+      ],
+      "covers": [
+        "choose"
+      ]
+    }
+  ],
+  "impact": {
+    "title": "ラベルのどの文字が候補に残るか",
+    "lead": "この変更は、読み取り後に候補を整理する処理を追加します。選択画面や商品名欄への反映は今後の対応です。",
+    "added": [
+      {
+        "label": "同じ名前が上下にあるとき",
+        "before": [
+          {
+            "text": "読み取り結果には、印字された場所ごとに同じ名前があります。"
+          }
+        ],
+        "after": [
+          {
+            "text": "候補は1件にまとまり、先に読み取った印字の位置を残します。"
+          }
+        ],
+        "tests": [
+          "duplicates"
+        ]
+      },
+      {
+        "label": "ブランド名や容量が近くにあるとき",
+        "before": [],
+        "after": [
+          {
+            "text": "「北の蔵」「丸大豆しょうゆ」「500 mL」「香り豊か」の4行すべてが読み取った順に残ります。"
+          }
+        ],
+        "tests": [
+          "distinct"
+        ]
+      }
+    ],
+    "kept": [
+      {
+        "text": "読める文字がなければ候補はありません。",
+        "tests": [
+          "empty"
+        ]
+      },
+      {
+        "text": "単語の間に空白がある表記と、ない表記は区別します。",
+        "tests": [
+          "distinct"
+        ]
+      },
+      {
+        "text": "商品の登録や保存は行いません。"
+      }
+    ]
+  },
+  "primers": [
+    {
+      "id": "selection",
+      "kind": "language",
+      "category": "Swift の配列と集合",
+      "label": "`filter` と `Set.insert` で初出の行を残す",
+      "gist": "`filter` が候補の順序を保ち、`Set` がその文字列をすでに見たか覚えます。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "配列は同じ値を何度でも並べられます。`filter` は配列の各要素を順に調べ、条件が `true` だった要素を同じ順に並べた新しい配列を返します。`{ line in … }` が1行ごとに実行される処理で、`line` はその時点の要素です。"
+        },
+        {
+          "kind": "text",
+          "text": "`Set<String>` は文字列を重複なく持つ集合です。`insert` は挿入できたかを `inserted` という名前の値で返します。これを条件に使えば、直前の行と違っていても、すでに登場した印字を見分けられます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+            "start": 5,
+            "end": 16,
+            "emphasis": [
+              {
+                "start": 14,
+                "end": 14
+              }
+            ],
+            "text": "    static func extract(from lines: [RecognizedTextLine]) -> [RecognizedTextLine] {\n        var seen = Set<String>()\n\n        return lines.filter { line in\n            let key = line.text.trimmingCharacters(in: .whitespacesAndNewlines)\n            guard !key.isEmpty else {\n                return false\n            }\n\n            return seen.insert(key).inserted\n        }\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "最初の「みりん」は集合に入るので `true`。次の「本醸造」も `true`。3行目の「みりん」はすでにあるので `false` です。この `return` は1行を通すかどうかの答えです。関数全体の結果は、外側の `return lines.filter` が返す2行です。"
+        },
+        {
+          "kind": "caution",
+          "text": "集合は挿入順を保証しません。集合から配列を作り直すと、読み取った順番を頼りにできなくなります。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+          "lineRange": {
+            "start": 5,
+            "end": 16
+          },
+          "text": "認識行を入力順に絞り込む処理です。",
+          "shas": [
+            "a33566c589b80228acb3c13e23ea9bf9e6f7ae39"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "position"
+      ]
+    },
+    {
+      "id": "evidence",
+      "kind": "language",
+      "category": "Swift Testing",
+      "label": "`#require` で検証に必要な入力をそろえる",
+      "gist": "`#require` は値が存在することを確かめ、その値を取り出します。値がなければテストの失敗として記録し、その場で処理を止めます。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "Swift の `T?` は、型 `T` の値があるか、値がないことを表す `nil` のどちらかです。初期化に失敗する可能性がある型は `init?` と書けます。`RecognizedTextLine` は空白だけの文字列から行を作ろうとすると `nil` を返します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+            "start": 11,
+            "end": 21,
+            "emphasis": [
+              {
+                "start": 16,
+                "end": 18
+              }
+            ],
+            "text": "    @Test(arguments: [\n        [\"北の蔵\", \"丸大豆しょうゆ\", \"500 mL\", \"香り豊か\"],\n        [\"だし しょうゆ\", \"だししょうゆ\"],\n    ])\n    func keepsDistinctLinesInRecognitionOrder(_ texts: [String]) throws {\n        let lines = try texts.map { text in\n            try #require(RecognizedTextLine(text: text, boundingBox: .zero))\n        }\n\n        #expect(ProductNameCandidates.extract(from: lines) == lines)\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "`map` は入力を1つずつ変換します。`try #require(…)` は行が作れたときにその行を返し、作れなければエラーを投げます。外側の `try` は変換全体が失敗し得ること、関数末尾の `throws` はそのエラーをテストの実行側に伝えることを示します。"
+        },
+        {
+          "kind": "rule",
+          "text": "ここで作れなかった行を黙って捨てると、比較する入力と期待値が一緒に減り、誤ってテストが通る可能性があります。先に入力を保証し、最後に `#expect` で結果を確認します。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+          "lineRange": {
+            "start": 15,
+            "end": 21
+          },
+          "text": "すべてのテスト用の行が作れたことを確認します。",
+          "shas": [
+            "a33566c589b80228acb3c13e23ea9bf9e6f7ae39"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "position"
+      ]
+    },
+    {
+      "id": "cg",
+      "kind": "language",
+      "category": "Swift のモジュール",
+      "label": "`CGRect` の定義元を `import` する理由",
+      "gist": "`import` は、このファイルがどのモジュールの宣言を使うかを示します。画像内の位置を表す `CGRect` の初期化には `CoreGraphics` を使います。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "モジュールは、関連する型や関数をまとめてコンパイルし、他のコードから使えるようにした単位です。同じアプリでも、別のファイルに書いた `import` がこのファイルの全機能を利用可能にするとは限りません。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+            "start": 1,
+            "end": 9,
+            "emphasis": [
+              {
+                "start": 1,
+                "end": 2
+              }
+            ],
+            "text": "import CoreGraphics\nimport Testing\n\n@testable import SeasoningManager\n\nstruct ProductNameCandidatesTests {\n    @Test func noRecognizedLinesYieldsNoCandidates() {\n        #expect(ProductNameCandidates.extract(from: []).isEmpty)\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "`import Testing` は `@Test` や `#expect` を使えるようにします。`@testable import SeasoningManager` によって、テスト用にビルドしたアプリ内部の型にもアクセスできます。画像上の矩形を扱う部品は `CoreGraphics` から読み込みます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+            "start": 23,
+            "end": 30,
+            "emphasis": [
+              {
+                "start": 25,
+                "end": 26
+              }
+            ],
+            "text": "    @Test(arguments: [\"　みりん \", \"みりん\", \"\\tみりん\\n\"])\n    func keepsFirstTextAndPositionForRepeatedLines(_ repeatedText: String) throws {\n        let top = CGRect(x: 0.2, y: 0.8, width: 0.6, height: 0.1)\n        let bottom = CGRect(x: 0.3, y: 0.1, width: 0.4, height: 0.1)\n        let first = try #require(RecognizedTextLine(text: \"　みりん \", boundingBox: top))\n        let other = try #require(RecognizedTextLine(text: \"本醸造\", boundingBox: .zero))\n        let repeated = try #require(RecognizedTextLine(text: repeatedText, boundingBox: bottom))\n"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "上側を `y = 0.8`、下側を `y = 0.1` に置きます。別の語には位置の違いを検証する必要がないため、すべての値がゼロの矩形を `.zero` で指定しています。ここでの `.zero` は引数の型から `CGRect.zero` と決まります。"
+        },
+        {
+          "kind": "history",
+          "text": "初回は `Foundation` を読み込んでいました。このターゲットでは `MemberImportVisibility` が有効で、初期化子と `.zero` を定義した `CoreGraphics` の読み込みが必要だと Xcode に指摘されました。修正は先頭の1行だけです。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+          "lineRange": {
+            "start": 1,
+            "end": 1
+          },
+          "shas": [
+            "cda0c1499d4d704f4aaaa04cc7b72eaad2389306"
+          ],
+          "text": "画像内の位置を指定するための読み込みです。"
+        }
+      ],
+      "seeAlso": [
+        "position"
+      ]
+    },
+    {
+      "id": "position",
+      "kind": "codebase",
+      "category": "商品名の候補",
+      "label": "前後の空白を除くのは、比較するときだけ",
+      "gist": "同じ印字を見分ける文字列と、確認画面に渡せる原文・位置の組を分けています。",
+      "status": "added",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "たとえばラベル上部で「　みりん 」を読み、下部で「みりん」を読み取ったとします。元の文字列同士は一致しません。前後の空白を取り除くと、どちらの比較用の文字列も「みりん」です。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+            "start": 3,
+            "end": 16,
+            "emphasis": [
+              {
+                "start": 8,
+                "end": 14
+              }
+            ],
+            "text": "nonisolated enum ProductNameCandidates {\n    /// 前後の空白は比較時だけ除き、元画像と照合できるように初出の原文と位置を認識順に残す。\n    static func extract(from lines: [RecognizedTextLine]) -> [RecognizedTextLine] {\n        var seen = Set<String>()\n\n        return lines.filter { line in\n            let key = line.text.trimmingCharacters(in: .whitespacesAndNewlines)\n            guard !key.isEmpty else {\n                return false\n            }\n\n            return seen.insert(key).inserted\n        }\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "`trimmingCharacters(in: .whitespacesAndNewlines)` は先頭と末尾の空白・改行を除いた文字列を作ります。`guard` はその結果が空ならこの行を候補から外します。「だし しょうゆ」の途中にある空白は残ります。"
+        },
+        {
+          "kind": "text",
+          "text": "`filter` が返すのは条件を通過した元の行です。先頭の空白も、画像のどこにあったかを示す `boundingBox` も保持できます。下の検証では、同じ文字列の位置を入れ替えても気づけるよう、上と下で異なる矩形を指定しています。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+            "start": 23,
+            "end": 34,
+            "emphasis": [
+              {
+                "start": 27,
+                "end": 33
+              }
+            ],
+            "text": "    @Test(arguments: [\"　みりん \", \"みりん\", \"\\tみりん\\n\"])\n    func keepsFirstTextAndPositionForRepeatedLines(_ repeatedText: String) throws {\n        let top = CGRect(x: 0.2, y: 0.8, width: 0.6, height: 0.1)\n        let bottom = CGRect(x: 0.3, y: 0.1, width: 0.4, height: 0.1)\n        let first = try #require(RecognizedTextLine(text: \"　みりん \", boundingBox: top))\n        let other = try #require(RecognizedTextLine(text: \"本醸造\", boundingBox: .zero))\n        let repeated = try #require(RecognizedTextLine(text: repeatedText, boundingBox: bottom))\n\n        let candidates = ProductNameCandidates.extract(from: [first, other, repeated])\n\n        #expect(candidates == [first, other])\n    }"
+          }
+        },
+        {
+          "kind": "spec",
+          "text": "この処理は認識に成功した行だけを受け取ります。解析の失敗や取り消しは認識側で区別し、候補0件は空の配列で表せます。候補を選ぶ操作と保存処理は別の段階です。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ProductNameCandidates.swift",
+          "lineRange": {
+            "start": 8,
+            "end": 15
+          },
+          "text": "比較に使う文字列を作ります。",
+          "shas": [
+            "a33566c589b80228acb3c13e23ea9bf9e6f7ae39"
+          ]
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ProductNameCandidatesTests.swift",
+          "lineRange": {
+            "start": 25,
+            "end": 33
+          },
+          "text": "原文と位置を含む行全体を比較します。",
+          "shas": [
+            "a33566c589b80228acb3c13e23ea9bf9e6f7ae39"
+          ]
+        }
+      ],
+      "seeAlso": [
+        "selection",
+        "evidence"
+      ],
+      "tests": [
+        "empty",
+        "distinct",
+        "duplicates"
+      ],
+      "flows": [
+        "check"
+      ]
+    }
+  ],
+  "pr": 168
+}
