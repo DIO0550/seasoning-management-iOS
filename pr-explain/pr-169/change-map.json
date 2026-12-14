@@ -4,7 +4,7 @@
   "headBranch": "codex/issue-47-expiration-date-parser",
   "baseBranch": "master",
   "mergeBase": "01787a50802410931333852cf3db58a859402b28",
-  "head": "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b",
+  "head": "a4262c276451cf08df429a4002b20a81486fbe00",
   "groups": [
     {
       "label": "単体テスト",
@@ -13,7 +13,7 @@
           "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 50,
+          "additions": 53,
           "deletions": 0,
           "changed": true,
           "target": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift"
@@ -27,7 +27,7 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 45,
+          "additions": 48,
           "deletions": 0,
           "changed": true,
           "target": null
@@ -78,6 +78,36 @@
           "deletions": 0,
           "patch": "@@ -0,0 +1,50 @@\n+import CoreGraphics\n+import Foundation\n+import Testing\n+\n+@testable import SeasoningManager\n+\n+struct ExpirationDateParserTests {\n+    @Test(\n+        arguments: [\n+            (\"2026.09.28\", 2026, 9, 28),\n+            (\"2026/09/28\", 2026, 9, 28),\n+            (\"2026年9月28日\", 2026, 9, 28),\n+            (\"　2026年12月3日\\n\", 2026, 12, 3),\n+            (\"2000年02月29日\", 2000, 2, 29),\n+        ],\n+        [\"Asia/Tokyo\", \"America/Los_Angeles\"]\n+    )\n+    func preservesPrintedDayAndSource(\n+        _ input: (text: String, year: Int, month: Int, day: Int), _ zone: String\n+    ) throws {\n+        let line = try recognizedLine(input.text)\n+        var calendar = Calendar(identifier: .gregorian)\n+        calendar.timeZone = try #require(TimeZone(identifier: zone))\n+        let expected = DateComponents(year: input.year, month: input.month, day: input.day)\n+        let date = try #require(calendar.date(from: expected))\n+\n+        let result = ExpirationDateParser.parse(line, timeZone: calendar.timeZone)\n+\n+        #expect(result == .candidate(date, source: line))\n+    }\n+\n+    @Test(arguments: [\n+        \"26.09.28\", \"2026/09\", \"2026年9月\", \"2026.09.2?\", \"2026/9/28\", \"2026.09/28\",\n+        \"2026年9月28\", \"2026.09.28 2026.10.01\", \"製造日 2026/09/28\", \"２０２６/09/28\",\n+        \"0000.01.01\", \"2026/00/01\", \"2026/13/01\", \"2026年1月0日\", \"2026.04.31\", \"　2026/02/29\\n\",\n+    ])\n+    func keepsAmbiguousOrInvalidLineForConfirmation(_ text: String) throws {\n+        let line = try recognizedLine(text)\n+        let timeZone = try #require(TimeZone(identifier: \"Asia/Tokyo\"))\n+\n+        let result = ExpirationDateParser.parse(line, timeZone: timeZone)\n+\n+        #expect(result == .needsConfirmation(line))\n+    }\n+\n+    private func recognizedLine(_ text: String) throws -> RecognizedTextLine {\n+        let box = CGRect(x: 0.1, y: 0.4, width: 0.5, height: 0.2)\n+        return try #require(RecognizedTextLine(text: text, boundingBox: box))\n+    }\n+}",
           "patchLines": 51,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "a4262c276451cf08df429a4002b20a81486fbe00",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-14T21:02:37+09:00",
+      "subject": "改暦前の印字を確認待ちにしてユリウス暦での誤判定を防ぐ",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 6,
+          "deletions": 3,
+          "patch": "@@ -34,9 +34,12 @@ nonisolated enum ExpirationDateParser {\n             text.wholeMatch(of: #/([0-9]{4})\\.([0-9]{2})\\.([0-9]{2})/#)\n             ?? text.wholeMatch(of: #/([0-9]{4})/([0-9]{2})/([0-9]{2})/#)\n             ?? text.wholeMatch(of: #/([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日/#)\n-        guard let match, let year = Int(match.1), year > 0,\n-            let month = Int(match.2), let day = Int(match.3)\n-        else {\n+        guard let match, let year = Int(match.1), let month = Int(match.2), let day = Int(match.3) else {\n+            return nil\n+        }\n+\n+        // 改暦前はユリウス暦で解釈されるため、候補はグレゴリオ暦の初日から4桁年の末日までに限る。\n+        guard (year, month, day) >= (1582, 10, 15) else {\n             return nil\n         }\n ",
+          "patchLines": 16,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 3,
+          "deletions": 0,
+          "patch": "@@ -12,6 +12,8 @@ struct ExpirationDateParserTests {\n             (\"2026年9月28日\", 2026, 9, 28),\n             (\"　2026年12月3日\\n\", 2026, 12, 3),\n             (\"2000年02月29日\", 2000, 2, 29),\n+            (\"1582.10.15\", 1582, 10, 15),\n+            (\"9999/12/31\", 9999, 12, 31),\n         ],\n         [\"Asia/Tokyo\", \"America/Los_Angeles\"]\n     )\n@@ -33,6 +35,7 @@ struct ExpirationDateParserTests {\n         \"26.09.28\", \"2026/09\", \"2026年9月\", \"2026.09.2?\", \"2026/9/28\", \"2026.09/28\",\n         \"2026年9月28\", \"2026.09.28 2026.10.01\", \"製造日 2026/09/28\", \"２０２６/09/28\",\n         \"0000.01.01\", \"2026/00/01\", \"2026/13/01\", \"2026年1月0日\", \"2026.04.31\", \"　2026/02/29\\n\",\n+        \"1500.02.29\", \"1582.10.04\", \"1582.10.14\", \"10000/01/01\",\n     ])\n     func keepsAmbiguousOrInvalidLineForConfirmation(_ text: String) throws {\n         let line = try recognizedLine(text)",
+          "patchLines": 17,
           "truncated": false
         }
       ]
