@@ -1,0 +1,509 @@
+{
+  "version": 1,
+  "sha": "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b",
+  "issue": 47,
+  "overview": {
+    "title": "4月31日を5月1日として扱わないために",
+    "lead": "期限の印字を読むときは、数字の並びと、暦の上でその日が存在するかを順番に確かめます。たとえば「2026.04.31」は書式が合っていても確認待ちに戻します。",
+    "before": [
+      {
+        "text": "画像の文字と位置は読み取れても、日付の表記や暦の誤りを区別する処理がありませんでした。"
+      }
+    ],
+    "after": [
+      {
+        "text": "1行が指定の3形式のどれかに一致し、暦上も存在する日なら日付候補になります。"
+      },
+      {
+        "text": "判断できない行には元の文字と位置を残します。フォームへの転記や自動保存は行いません。"
+      }
+    ],
+    "highlights": [
+      {
+        "title": "印字と日付の照合",
+        "text": "変換した日付から年月日を取り出し、印字から読んだ3つの数と比べます。",
+        "go": {
+          "kind": "file",
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift"
+        }
+      },
+      {
+        "title": "2つの地域で同じ日を確認",
+        "text": "東京とロサンゼルスのそれぞれで、印字どおりの現地の日付になることをテストします。",
+        "go": {
+          "kind": "file",
+          "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift"
+        }
+      }
+    ]
+  },
+  "features": [
+    {
+      "id": "expiry",
+      "label": "賞味期限の読み取り",
+      "role": "1行単位で日付に変換できるかを判定します。"
+    }
+  ],
+  "concepts": [
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+      "name": "日付の判定",
+      "role": "文字の並びと暦を検査し、元の行と判定結果を一緒に返します。",
+      "feature": "expiry",
+      "change": "3形式の年月日を判定します。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+      "name": "印字ごとの判定例",
+      "role": "画像内の位置を持つ行を渡し、日付と原文の両方を確かめます。",
+      "feature": "expiry",
+      "change": "正常10例と確認待ち16例を用意しました。"
+    }
+  ],
+  "messages": [
+    {
+      "id": "parse",
+      "from": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+      "kind": "qry",
+      "via": "call",
+      "status": "added",
+      "name": "印字を日付にできるか調べる",
+      "code": "ExpirationDateParser.parse(line, timeZone: timeZone)",
+      "payload": "原文・画像内の位置・タイムゾーン",
+      "returns": "日付候補と元行、または確認待ちの元行"
+    }
+  ],
+  "flows": [
+    {
+      "id": "check",
+      "label": "1行の判定を確かめる",
+      "steps": [
+        "parse"
+      ]
+    }
+  ],
+  "commitStories": [
+    {
+      "sha": "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b",
+      "phase": "core",
+      "role": "日付の判定と境界例を一緒に追加",
+      "why": "書式が合う日付にも、実在しない日があります。書式と暦のどちらで判定を止めても、あとから画像と照合できるようにしました。",
+      "flows": [
+        "check"
+      ],
+      "before": [
+        {
+          "text": "画像の文字と位置は読み取れても、日付の表記や暦の誤りを区別する処理がありませんでした。"
+        }
+      ],
+      "after": [
+        {
+          "text": "1行が指定の3形式のどれかに一致し、暦上も存在する日なら日付候補になります。"
+        },
+        {
+          "text": "判断できない行には元の文字と位置を残します。フォームへの転記や自動保存は行いません。"
+        }
+      ],
+      "review": [
+        "複数の日付から勝手に1件を選んでいないか。",
+        "日付の変換で月が変わったときに確認待ちになるか。"
+      ],
+      "notes": [
+        {
+          "start": 23,
+          "end": 27,
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "text": "暦が日付を繰り上げる場合に備えて、年・月・日を個別に照合します。"
+        },
+        {
+          "start": 33,
+          "end": 36,
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "text": "行全体に一致する表記だけを採用します。区切りの混在もここで排除します。"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "cases",
+      "label": "日付候補と確認待ち",
+      "file": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift"
+    }
+  ],
+  "tests": [
+    {
+      "id": "valid",
+      "name": "preservesPrintedDayAndSource",
+      "techniques": [
+        "equivalence",
+        "boundary"
+      ],
+      "why": "時差や前後の空白で印字の日付や元行が変わる誤りを検出します。",
+      "given": "閏日を含む5種類の印字と、東京・ロサンゼルスの2地域。",
+      "when": "各組み合わせで、画像内の位置を持つ1行を解析します。",
+      "then": "指定地域で期待する日付と、空白や位置を含む元行が一致します。",
+      "excerpt": {
+        "start": 8,
+        "end": 30,
+        "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+        "text": "    @Test(\n        arguments: [\n            (\"2026.09.28\", 2026, 9, 28),\n            (\"2026/09/28\", 2026, 9, 28),\n            (\"2026年9月28日\", 2026, 9, 28),\n            (\"　2026年12月3日\\n\", 2026, 12, 3),\n            (\"2000年02月29日\", 2000, 2, 29),\n        ],\n        [\"Asia/Tokyo\", \"America/Los_Angeles\"]\n    )\n    func preservesPrintedDayAndSource(\n        _ input: (text: String, year: Int, month: Int, day: Int), _ zone: String\n    ) throws {\n        let line = try recognizedLine(input.text)\n        var calendar = Calendar(identifier: .gregorian)\n        calendar.timeZone = try #require(TimeZone(identifier: zone))\n        let expected = DateComponents(year: input.year, month: input.month, day: input.day)\n        let date = try #require(calendar.date(from: expected))\n\n        let result = ExpirationDateParser.parse(line, timeZone: calendar.timeZone)\n\n        #expect(result == .candidate(date, source: line))\n    }"
+      },
+      "values": {
+        "columns": [
+          "印字",
+          "期待する現地の日付"
+        ],
+        "rows": [
+          {
+            "cells": [
+              "2026年12月3日",
+              "2026年12月3日"
+            ]
+          },
+          {
+            "cells": [
+              "2000年02月29日",
+              "2000年2月29日"
+            ],
+            "boundary": true
+          }
+        ]
+      },
+      "suite": "cases",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift"
+      ],
+      "covers": [
+        "parse"
+      ],
+      "commit": "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+    },
+    {
+      "id": "hold",
+      "name": "keepsAmbiguousOrInvalidLineForConfirmation",
+      "techniques": [
+        "error",
+        "boundary"
+      ],
+      "why": "曖昧な印字を補ったり、存在しない日を別の日として扱ったりする誤りを検出します。",
+      "given": "2桁年、区切りの混在、複数の日付、存在しない日など16通り。",
+      "when": "それぞれの行を東京のタイムゾーンで解析します。",
+      "then": "どれも日付が付かず、原文と位置が残ります。",
+      "excerpt": {
+        "start": 32,
+        "end": 44,
+        "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+        "text": "    @Test(arguments: [\n        \"26.09.28\", \"2026/09\", \"2026年9月\", \"2026.09.2?\", \"2026/9/28\", \"2026.09/28\",\n        \"2026年9月28\", \"2026.09.28 2026.10.01\", \"製造日 2026/09/28\", \"２０２６/09/28\",\n        \"0000.01.01\", \"2026/00/01\", \"2026/13/01\", \"2026年1月0日\", \"2026.04.31\", \"　2026/02/29\\n\",\n    ])\n    func keepsAmbiguousOrInvalidLineForConfirmation(_ text: String) throws {\n        let line = try recognizedLine(text)\n        let timeZone = try #require(TimeZone(identifier: \"Asia/Tokyo\"))\n\n        let result = ExpirationDateParser.parse(line, timeZone: timeZone)\n\n        #expect(result == .needsConfirmation(line))\n    }"
+      },
+      "values": {
+        "columns": [
+          "印字",
+          "保留する理由"
+        ],
+        "rows": [
+          {
+            "cells": [
+              "26.09.28",
+              "年が2桁"
+            ]
+          },
+          {
+            "cells": [
+              "2026.04.31",
+              "4月は30日まで"
+            ],
+            "boundary": true
+          },
+          {
+            "cells": [
+              "2026/02/29",
+              "平年の2月は28日まで"
+            ],
+            "boundary": true
+          }
+        ]
+      },
+      "suite": "cases",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift"
+      ],
+      "covers": [
+        "parse"
+      ],
+      "commit": "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+    }
+  ],
+  "impact": {
+    "title": "読み取った日付をどこまで信用できるか",
+    "lead": "この変更は日付の読み取り部分に限ります。次の判定例は、今後の確認画面で使うためのものです。",
+    "changed": {
+      "before": [
+        {
+          "text": "画像の文字と位置は読み取れても、日付の表記や暦の誤りを区別する処理がありませんでした。"
+        }
+      ],
+      "after": [
+        {
+          "text": "1行が指定の3形式のどれかに一致し、暦上も存在する日なら日付候補になります。"
+        },
+        {
+          "text": "判断できない行には元の文字と位置を残します。フォームへの転記や自動保存は行いません。"
+        }
+      ]
+    },
+    "added": [
+      {
+        "label": "日付が1つに決まる印字",
+        "before": [],
+        "after": [
+          {
+            "text": "「2026.09.28」「2026/09/28」「2026年9月28日」は同じ日の候補です。過去の日も除外しません。"
+          }
+        ],
+        "tests": [
+          "valid"
+        ]
+      },
+      {
+        "label": "判断できない印字",
+        "before": [],
+        "after": [
+          {
+            "text": "「26.09.28」から西暦を補ったり、「2026年9月」から月末を選んだりしません。元の文字と場所が残ります。"
+          }
+        ],
+        "tests": [
+          "hold"
+        ]
+      }
+    ],
+    "kept": [
+      {
+        "text": "入力中の期限や保存済みの在庫には触れません。"
+      }
+    ]
+  },
+  "primers": [
+    {
+      "id": "enum",
+      "kind": "language",
+      "label": "関連値を持つ列挙型と `nonisolated`",
+      "gist": "列挙型は取り得る状態を列挙し、状態ごとに必要なデータを一緒に持てます。",
+      "category": "Swift の基礎",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "Swift の `enum` では、各 `case` の括弧に書く値を関連値と呼びます。今回、候補には日付と元行、確認待ちには元行だけを持たせます。これで確認待ちのときに仮の日付が紛れ込むことを型で防げます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+            "start": 1,
+            "end": 10,
+            "text": "import Foundation\n\nnonisolated enum ParsedExpirationDate: Equatable, Sendable {\n    case candidate(Date, source: RecognizedTextLine)\n    case needsConfirmation(RecognizedTextLine)\n}\n\nnonisolated enum ExpirationDateParser {\n    /// 行全体が一つの日付のときだけ候補にする。画像と照合できるように元の行は加工しない。\n    static func parse(_ line: RecognizedTextLine, timeZone: TimeZone) -> ParsedExpirationDate {"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "このアプリでは、指定のない型は原則として画面の更新を管理する `MainActor` に属します。型の `nonisolated` はその隔離を外す指定です。処理の実行先を自動で別スレッドに変える効果はありません。異なる並行処理の間で安全に受け渡せる値であることは `Sendable` で表します。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "lineRange": {
+            "start": 1,
+            "end": 10
+          },
+          "text": "関連値を持つ列挙型と `nonisolated`",
+          "shas": [
+            "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "match",
+      "kind": "language",
+      "label": "正規表現と `??` で3通りを試す",
+      "gist": "文字の並び方を表す正規表現で、行全体がひとつの日付かを見ます。",
+      "category": "Swift の基礎",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`#/` と `/#` で囲むと、式の内部に日付のスラッシュをそのまま書けます。`[0-9]{4}` は半角数字4個、`[0-9]{1,2}` は1個か2個です。ピリオドは通常は任意の1文字を表すので、`\\.` と書いて区切りの点に限定します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+            "start": 32,
+            "end": 44,
+            "text": "    private static func dateComponents(in text: String) -> DateComponents? {\n        let match =\n            text.wholeMatch(of: #/([0-9]{4})\\.([0-9]{2})\\.([0-9]{2})/#)\n            ?? text.wholeMatch(of: #/([0-9]{4})/([0-9]{2})/([0-9]{2})/#)\n            ?? text.wholeMatch(of: #/([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日/#)\n        guard let match, let year = Int(match.1), year > 0,\n            let month = Int(match.2), let day = Int(match.3)\n        else {\n            return nil\n        }\n\n        return DateComponents(year: year, month: month, day: day)\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "一致しないと `wholeMatch` は値がないことを表す `nil` を返し、`??` の右の式が試されます。丸括弧で取り出した年・月・日は順番に `match.1`、`match.2`、`match.3` です。整数への変換に失敗したり、年が0なら `guard` の失敗側へ進みます。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "lineRange": {
+            "start": 32,
+            "end": 44
+          },
+          "text": "正規表現と `??` で3通りを試す",
+          "shas": [
+            "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "assert",
+      "kind": "language",
+      "label": "`@Test` と `#expect` の読み方",
+      "gist": "異なる入力を同じ手順で試すため、印字と地域を引数にします。",
+      "category": "Swift の基礎",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`@Test` は関数をテストとして登録する属性です。ここでは2つの配列からすべての組み合わせを作るため、5種類の印字に対して2地域ずつ、計10回の判定を確認できます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+            "start": 8,
+            "end": 30,
+            "text": "    @Test(\n        arguments: [\n            (\"2026.09.28\", 2026, 9, 28),\n            (\"2026/09/28\", 2026, 9, 28),\n            (\"2026年9月28日\", 2026, 9, 28),\n            (\"　2026年12月3日\\n\", 2026, 12, 3),\n            (\"2000年02月29日\", 2000, 2, 29),\n        ],\n        [\"Asia/Tokyo\", \"America/Los_Angeles\"]\n    )\n    func preservesPrintedDayAndSource(\n        _ input: (text: String, year: Int, month: Int, day: Int), _ zone: String\n    ) throws {\n        let line = try recognizedLine(input.text)\n        var calendar = Calendar(identifier: .gregorian)\n        calendar.timeZone = try #require(TimeZone(identifier: zone))\n        let expected = DateComponents(year: input.year, month: input.month, day: input.day)\n        let date = try #require(calendar.date(from: expected))\n\n        let result = ExpirationDateParser.parse(line, timeZone: calendar.timeZone)\n\n        #expect(result == .candidate(date, source: line))\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "期待する日付の準備で使う `#require` は、値が得られなければそこでテストを失敗させます。最後に `#expect` で結果全体を比較するため、日付だけ合っていても元行の位置や空白が変われば失敗します。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationDateParserTests.swift",
+          "lineRange": {
+            "start": 8,
+            "end": 30
+          },
+          "text": "`@Test` と `#expect` の読み方",
+          "shas": [
+            "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source",
+      "kind": "codebase",
+      "label": "原文を残す場所",
+      "gist": "前後の空白を取り除くのは照合用の文字列だけです。",
+      "category": "印字の読み取り",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "たとえば「　2026年12月3日」の先頭に空白があっても日付の意味は変わりません。照合には空白を除いた文字列を使い、元の行をそのまま持っておきます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+            "start": 9,
+            "end": 14,
+            "text": "    /// 行全体が一つの日付のときだけ候補にする。画像と照合できるように元の行は加工しない。\n    static func parse(_ line: RecognizedTextLine, timeZone: TimeZone) -> ParsedExpirationDate {\n        let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)\n        guard let components = dateComponents(in: text) else {\n            return .needsConfirmation(line)\n        }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "「製造日 2026/09/28」や日付が2つ並んだ行には、行全体で一致する書式がありません。その場合は `needsConfirmation` に元行を渡します。どの表示が賞味期限を指すのかを選ぶ処理は別の段階で行います。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "lineRange": {
+            "start": 9,
+            "end": 14
+          },
+          "text": "原文を残す場所",
+          "shas": [
+            "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+          ]
+        }
+      ],
+      "tests": [
+        "hold",
+        "valid"
+      ],
+      "status": "added",
+      "flows": [
+        "check"
+      ],
+      "seeAlso": [
+        "match"
+      ]
+    },
+    {
+      "id": "roundtrip",
+      "kind": "codebase",
+      "label": "暦で変換してから印字と比べる",
+      "gist": "入力の年月日と、日時に変換して読み戻した年月日がすべて一致したときだけ採用します。",
+      "category": "印字の読み取り",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "`DateComponents` は年月日などの部品を持ち、`Date` は時間軸上の一点を表します。どの時点が現地の9月28日に当たるかは地域で異なります。そこでグレゴリオ暦を使い、変換と読み戻しに同じタイムゾーンを指定します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+            "start": 16,
+            "end": 29,
+            "text": "        var calendar = Calendar(identifier: .gregorian)\n        calendar.timeZone = timeZone\n\n        guard let date = calendar.date(from: components) else {\n            return .needsConfirmation(line)\n        }\n\n        // 4月31日などが翌月へ繰り上がっても、印字と異なる日付を候補にしない。\n        let actual = calendar.dateComponents([.year, .month, .day], from: date)\n        guard actual.year == components.year, actual.month == components.month, actual.day == components.day else {\n            return .needsConfirmation(line)\n        }\n\n        return .candidate(date, source: line)"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "「2026.04.31」が5月1日に繰り上がったとすると、月が4から5へ、日が31から1へ変わります。読み戻した数が一致しないため確認待ちです。一方で2000年の2月29日は実在するので、過去でも候補になります。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationDateParser.swift",
+          "lineRange": {
+            "start": 16,
+            "end": 29
+          },
+          "text": "暦で変換してから印字と比べる",
+          "shas": [
+            "76feed1cc7711b16dc4d3a6fa608cc5309d52f3b"
+          ]
+        }
+      ],
+      "tests": [
+        "valid",
+        "hold"
+      ],
+      "status": "added",
+      "flows": [
+        "check"
+      ],
+      "seeAlso": [
+        "enum",
+        "assert"
+      ]
+    }
+  ],
+  "pr": 169
+}
