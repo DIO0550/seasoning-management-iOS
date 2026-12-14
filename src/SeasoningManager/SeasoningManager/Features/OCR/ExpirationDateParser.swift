@@ -34,9 +34,12 @@ nonisolated enum ExpirationDateParser {
             text.wholeMatch(of: #/([0-9]{4})\.([0-9]{2})\.([0-9]{2})/#)
             ?? text.wholeMatch(of: #/([0-9]{4})/([0-9]{2})/([0-9]{2})/#)
             ?? text.wholeMatch(of: #/([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日/#)
-        guard let match, let year = Int(match.1), year > 0,
-            let month = Int(match.2), let day = Int(match.3)
-        else {
+        guard let match, let year = Int(match.1), let month = Int(match.2), let day = Int(match.3) else {
+            return nil
+        }
+
+        // 改暦前はユリウス暦で解釈されるため、候補はグレゴリオ暦の初日から4桁年の末日までに限る。
+        guard (year, month, day) >= (1582, 10, 15) else {
             return nil
         }
 
