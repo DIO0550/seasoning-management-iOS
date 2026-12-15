@@ -84,6 +84,18 @@ struct ExpirationCandidatesTests {
         #expect(candidates.first?.labels.map(\.source) == [left, above])
     }
 
+    @Test func excludesInlineManufacturingDateFromDistanceComparison() throws {
+        let label = try line("賞味期限", x: 0.1, y: 0.6)
+        let right = try line("2026/09/28", x: 0.32, y: 0.6)
+        let below = try line("製造日 2026/08/10", x: 0.1, y: 0.55)
+
+        let candidates = ExpirationCandidates.extract(from: [below, label, right], timeZone: .gmt)
+
+        let expected = Date(timeIntervalSince1970: 1_790_553_600)  // 2026-09-28 00:00 UTC
+        #expect(candidates.map(\.date) == [.candidate(expected, source: right), .needsConfirmation(below)])
+        #expect(candidates.first?.labels == [PrintedDateLabel(kind: .bestBefore, source: label)])
+    }
+
     @Test func prioritizesOnlyTheNearestDate() throws {
         let label = try line("賞味期限", x: 0.1, y: 0.6)
         let farther = try line("2026/09/29", x: 0.1, y: 0.51)
@@ -106,7 +118,7 @@ struct ExpirationCandidatesTests {
     }
 
     @Test(arguments: [
-        "202O.09.28", "2026年□月28日", "2026/□9/28", "2026年×月28日",
+        "202O.09.28", "2026年□月28日", "2026/□9/28", "2026年×月28日", "2026年□月□日",
         "26.09.28", "2026年9月", "2026.09.2?", "2026/02/29", "2026/09/28 2026/10/01", "開封後 2026/09/28",
     ])
     func keepsUncertainPrintsForConfirmation(_ text: String) throws {
@@ -115,6 +127,15 @@ struct ExpirationCandidatesTests {
         let candidates = ExpirationCandidates.extract(from: [original], timeZone: .gmt)
 
         #expect(candidates.map(\.date) == [.needsConfirmation(original)])
+    }
+
+    @Test func ignoresPhoneNumberButKeepsTheWholeLineWithADate() throws {
+        let phone = try line("お問い合わせ 0120-12-3456", x: 0.1, y: 0.8)
+        let mixed = try line("賞味期限 2026/09/28 お問い合わせ 0120-12-3456", x: 0.1, y: 0.6)
+
+        let candidates = ExpirationCandidates.extract(from: [phone, mixed], timeZone: .gmt)
+
+        #expect(candidates.map(\.date) == [.needsConfirmation(mixed)])
     }
 
     @Test func ignoresLabelsAndUnrelatedTextWithoutDates() throws {

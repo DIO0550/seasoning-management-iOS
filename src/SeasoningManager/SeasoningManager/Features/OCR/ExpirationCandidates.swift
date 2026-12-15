@@ -44,9 +44,10 @@ nonisolated struct PrintedDateLabel: Equatable, Sendable {
 }
 
 nonisolated enum ExpirationCandidates {
+    private typealias LabeledLine = (line: RecognizedTextLine, labels: [PrintedDateLabel])
+
     /// 優先順だけを決める。同日でも別の印字は残し、先頭の候補を自動選択しない。
     static func extract(from lines: [RecognizedTextLine], timeZone: TimeZone) -> [ExpirationCandidate] {
-        let dates = lines.filter { looksLikeDate($0.text) }
         let labels = lines.compactMap { line -> PrintedDateLabel? in
             let text = line.text.trimmingCharacters(in: separators)
             guard let kind = PrintedDateLabel.Kind(rawValue: text) else {
@@ -55,15 +56,18 @@ nonisolated enum ExpirationCandidates {
             return PrintedDateLabel(kind: kind, source: line)
         }
 
+        let dates: [LabeledLine] = lines.filter { looksLikeDate($0.text) }.map { line in
+            (line, matchingLabels(for: line, among: labels))
+        }
+
         var preferred: [ExpirationCandidate] = []
         var pending: [ExpirationCandidate] = []
-        for line in dates {
-            let matches = matchingLabels(for: line, among: labels)
-            if let date = bestBeforeDate(for: line, labels: matches, dates: dates, timeZone: timeZone) {
-                preferred.append(ExpirationCandidate(date: .candidate(date, source: line), labels: matches))
+        for row in dates {
+            if let date = bestBeforeDate(for: row, among: dates, timeZone: timeZone) {
+                preferred.append(ExpirationCandidate(date: .candidate(date, source: row.line), labels: row.labels))
                 continue
             }
-            pending.append(ExpirationCandidate(date: .needsConfirmation(line), labels: matches))
+            pending.append(ExpirationCandidate(date: .needsConfirmation(row.line), labels: row.labels))
         }
         return preferred + pending
     }
@@ -71,16 +75,18 @@ nonisolated enum ExpirationCandidates {
     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ":："))
 
     private static func looksLikeDate(_ text: String) -> Bool {
-        // 年月だけの印字も残す。区切りが2つある場合は、年や月の読めない桁を補わずに拾う。
-        if text.contains(#/[\d?？]{4}\s*[./年／．-]\s*[\d?？O]/#) {
+        // 電話番号を除くのは判定時だけ。同じ行に日付もあれば原文全体を残す。
+        let value = text.replacing(#/0\d{1,4}\s*-\s*\d{1,4}\s*-\s*\d{4}/#, with: " ")
+        if value.contains(#/[\d?？]{4}\s*[./年／．-]\s*[\d?？O]/#) {
             return true
         }
 
-        if text.contains(#/[\d?？]{2}\s*[./年／．-]\s*[\d?？O]{1,2}\s*[./月／．-]/#) {
+        if value.contains(#/[\d?？]{2}\s*[./年／．-]\s*[\d?？O]{1,2}\s*[./月／．-]/#) {
             return true
         }
 
-        return text.contains(#/[\d?？]{2}[^\s./年／．-]{2}\s*[./年／．-]\s*\S{1,2}\s*[./月／．-]\s*[\d?？]/#)
+        // 年月日の区切りがあれば、読めない月・日の桁も補わずに確認対象とする。
+        return value.contains(#/[\d?？]{2}[^\s./年／．-]{2}\s*[./年／．-]\s*\S{1,2}\s*[./月／．-]\s*\S/#)
     }
 
     private static func matchingLabels(
@@ -95,15 +101,17 @@ nonisolated enum ExpirationCandidates {
     }
 
     private static func bestBeforeDate(
-        for line: RecognizedTextLine, labels: [PrintedDateLabel], dates: [RecognizedTextLine], timeZone: TimeZone
+        for row: LabeledLine, among dates: [LabeledLine], timeZone: TimeZone
     ) -> Date? {
+        let (line, labels) = row
         guard labels.count == 1, let label = labels.first, label.kind == .bestBefore else {
             return nil
         }
 
         if let gap = label.gap(to: line) {
-            // 同じラベルから等距離の印字は選ばない。
-            let distances = dates.compactMap { label.gap(to: $0) }
+            // 他のラベルが付いた印字を除き、同じ賞味期限の候補だけで距離を比べる。
+            let related = dates.filter { $0.labels == [label] }
+            let distances = related.compactMap { label.gap(to: $0.line) }
             let contenders = distances.filter { $0 <= gap + PrintedDateLabel.tolerance }
             guard contenders.count == 1 else {
                 return nil
