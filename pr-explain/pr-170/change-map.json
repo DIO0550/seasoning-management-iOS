@@ -4,7 +4,7 @@
   "headBranch": "codex/issue-54-expiration-candidates",
   "baseBranch": "master",
   "mergeBase": "88a481a883e86644d3e46574b6a7c3f53260518a",
-  "head": "70a58f70ab50e616acfdf5173ad6383574d974cc",
+  "head": "72b700c02fb41986b49ab9e6dabd64e21421bc38",
   "groups": [
     {
       "label": "単体テスト",
@@ -13,7 +13,7 @@
           "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 133,
+          "additions": 154,
           "deletions": 0,
           "changed": true,
           "target": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationCandidates.swift"
@@ -27,7 +27,7 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationCandidates.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 126,
+          "additions": 134,
           "deletions": 0,
           "changed": true,
           "target": null
@@ -51,7 +51,15 @@
       },
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
+        "name": "excludesInlineManufacturingDateFromDistanceComparison"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
         "name": "ignoresLabelsAndUnrelatedTextWithoutDates"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
+        "name": "ignoresPhoneNumberButKeepsTheWholeLineWithADate"
       },
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
@@ -106,6 +114,36 @@
           "deletions": 0,
           "patch": "@@ -0,0 +1,133 @@\n+import CoreGraphics\n+import Foundation\n+import Testing\n+\n+@testable import SeasoningManager\n+\n+struct ExpirationCandidatesTests {\n+    @Test func prioritizesBestBeforeAndKeepsEachOriginalLine() throws {\n+        let manufactured = try line(\"製造日 2026/08/20\", x: 0.1, y: 0.8)\n+        let bestBefore = try line(\"　賞味期限： 2026年9月28日 \", x: 0.1, y: 0.6)\n+        let repeated = try line(bestBefore.text, x: 0.1, y: 0.4)\n+        let unknown = try line(\"2026/09/28\", x: 0.1, y: 0.2)\n+        var calendar = Calendar(identifier: .gregorian)\n+        calendar.timeZone = try #require(TimeZone(identifier: \"Asia/Tokyo\"))\n+        let date = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 28)))\n+\n+        let candidates = ExpirationCandidates.extract(\n+            from: [manufactured, bestBefore, unknown, repeated], timeZone: calendar.timeZone\n+        )\n+\n+        #expect(\n+            candidates.map(\\.date) == [\n+                .candidate(date, source: bestBefore),\n+                .candidate(date, source: repeated),\n+                .needsConfirmation(manufactured),\n+                .needsConfirmation(unknown),\n+            ]\n+        )\n+        #expect(candidates.first?.labels == [PrintedDateLabel(kind: .bestBefore, source: bestBefore)])\n+    }\n+\n+    @Test(arguments: [\n+        (\"製造日\", PrintedDateLabel.Kind.manufactured),\n+        (\"消費期限\", PrintedDateLabel.Kind.useBy),\n+        (\"開封後\", PrintedDateLabel.Kind.afterOpening),\n+    ])\n+    func neverPromotesOtherDates(_ input: (text: String, kind: PrintedDateLabel.Kind)) throws {\n+        let inline = try line(\"\\(input.text)：2026.09.28\", x: 0.1, y: 0.8)\n+        let label = try line(input.text, x: 0.1, y: 0.4)\n+        let date = try line(\"2026.09.28\", x: 0.32, y: 0.4)\n+\n+        let candidates = ExpirationCandidates.extract(from: [date, inline, label], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(date), .needsConfirmation(inline)])\n+        #expect(\n+            candidates.map(\\.labels) == [\n+                [PrintedDateLabel(kind: input.kind, source: label)],\n+                [PrintedDateLabel(kind: input.kind, source: inline)],\n+            ]\n+        )\n+    }\n+\n+    @Test(arguments: [(0.32, 0.8), (0.1, 0.72), (0.1, 0.7)])\n+    func associatesTheLabelOnTheLeftOrAbove(_ position: (x: Double, y: Double)) throws {\n+        let label = try line(\" 賞味期限： \", x: 0.1, y: 0.8)\n+        let date = try line(\" 2026/09/28 \", x: position.x, y: position.y)\n+        let other = try line(\"2026/08/01\", x: 0.65, y: 0.2)\n+\n+        let candidates = ExpirationCandidates.extract(from: [other, date, label], timeZone: .gmt)\n+\n+        let expected = Date(timeIntervalSince1970: 1_790_553_600)  // 2026-09-28 00:00 UTC\n+        #expect(candidates.map(\\.date) == [.candidate(expected, source: date), .needsConfirmation(other)])\n+        #expect(candidates.first?.labels == [PrintedDateLabel(kind: .bestBefore, source: label)])\n+    }\n+\n+    @Test(arguments: [(0.1, 0.68), (0.1, 0.499), (0.4, 0.6), (0.32, 0.52)])\n+    func rejectsAboveDistantOrDiagonalDates(_ position: (x: Double, y: Double)) throws {\n+        let label = try line(\"賞味期限\", x: 0.1, y: 0.6)\n+        let date = try line(\"2026/09/28\", x: position.x, y: position.y)\n+\n+        let candidates = ExpirationCandidates.extract(from: [label, date], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(date)])\n+    }\n+\n+    @Test func doesNotGuessBetweenConflictingLabels() throws {\n+        let left = try line(\"賞味期限\", x: 0.1, y: 0.5)\n+        let above = try line(\"製造日\", x: 0.32, y: 0.58)\n+        let date = try line(\"2026/09/28\", x: 0.32, y: 0.5)\n+\n+        let candidates = ExpirationCandidates.extract(from: [left, date, above], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(date)])\n+        #expect(candidates.first?.labels.map(\\.source) == [left, above])\n+    }\n+\n+    @Test func prioritizesOnlyTheNearestDate() throws {\n+        let label = try line(\"賞味期限\", x: 0.1, y: 0.6)\n+        let farther = try line(\"2026/09/29\", x: 0.1, y: 0.51)\n+        let nearer = try line(\"2026/09/28\", x: 0.32, y: 0.6)\n+\n+        let candidates = ExpirationCandidates.extract(from: [farther, nearer, label], timeZone: .gmt)\n+\n+        let expected = Date(timeIntervalSince1970: 1_790_553_600)  // 2026-09-28 00:00 UTC\n+        #expect(candidates.map(\\.date) == [.candidate(expected, source: nearer), .needsConfirmation(farther)])\n+    }\n+\n+    @Test func doesNotChooseBetweenEquidistantDates() throws {\n+        let label = try line(\"賞味期限\", x: 0.1, y: 0.6)\n+        let right = try line(\"2026/09/28\", x: 0.32, y: 0.6)\n+        let below = try line(\"2026/09/29\", x: 0.1, y: 0.53)\n+\n+        let candidates = ExpirationCandidates.extract(from: [label, right, below], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(right), .needsConfirmation(below)])\n+    }\n+\n+    @Test(arguments: [\n+        \"202O.09.28\", \"2026年□月28日\", \"2026/□9/28\", \"2026年×月28日\",\n+        \"26.09.28\", \"2026年9月\", \"2026.09.2?\", \"2026/02/29\", \"2026/09/28 2026/10/01\", \"開封後 2026/09/28\",\n+    ])\n+    func keepsUncertainPrintsForConfirmation(_ text: String) throws {\n+        let original = try line(\"賞味期限 \\(text)\", x: 0.1, y: 0.8)\n+\n+        let candidates = ExpirationCandidates.extract(from: [original], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(original)])\n+    }\n+\n+    @Test func ignoresLabelsAndUnrelatedTextWithoutDates() throws {\n+        let lines = try [\"賞味期限\", \"しょうゆ\", \"500 mL\", \"食塩相当量 12.5g / 100g\"].map {\n+            try line($0, x: 0.1, y: 0.6)\n+        }\n+\n+        #expect(ExpirationCandidates.extract(from: lines, timeZone: .gmt).isEmpty)\n+        #expect(ExpirationCandidates.extract(from: [], timeZone: .gmt).isEmpty)\n+    }\n+\n+    private func line(_ text: String, x: CGFloat, y: CGFloat) throws -> RecognizedTextLine {\n+        let box = CGRect(x: x, y: y, width: 0.2, height: 0.05)\n+        return try #require(RecognizedTextLine(text: text, boundingBox: box))\n+    }\n+}",
           "patchLines": 134,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "72b700c02fb41986b49ab9e6dabd64e21421bc38",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-15T20:09:10+09:00",
+      "subject": "製造日の距離比較と読めない月日・電話番号の扱いを修正する",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationCandidates.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 21,
+          "deletions": 13,
+          "patch": "@@ -44,9 +44,10 @@ nonisolated struct PrintedDateLabel: Equatable, Sendable {\n }\n \n nonisolated enum ExpirationCandidates {\n+    private typealias LabeledLine = (line: RecognizedTextLine, labels: [PrintedDateLabel])\n+\n     /// 優先順だけを決める。同日でも別の印字は残し、先頭の候補を自動選択しない。\n     static func extract(from lines: [RecognizedTextLine], timeZone: TimeZone) -> [ExpirationCandidate] {\n-        let dates = lines.filter { looksLikeDate($0.text) }\n         let labels = lines.compactMap { line -> PrintedDateLabel? in\n             let text = line.text.trimmingCharacters(in: separators)\n             guard let kind = PrintedDateLabel.Kind(rawValue: text) else {\n@@ -55,15 +56,18 @@ nonisolated enum ExpirationCandidates {\n             return PrintedDateLabel(kind: kind, source: line)\n         }\n \n+        let dates: [LabeledLine] = lines.filter { looksLikeDate($0.text) }.map { line in\n+            (line, matchingLabels(for: line, among: labels))\n+        }\n+\n         var preferred: [ExpirationCandidate] = []\n         var pending: [ExpirationCandidate] = []\n-        for line in dates {\n-            let matches = matchingLabels(for: line, among: labels)\n-            if let date = bestBeforeDate(for: line, labels: matches, dates: dates, timeZone: timeZone) {\n-                preferred.append(ExpirationCandidate(date: .candidate(date, source: line), labels: matches))\n+        for row in dates {\n+            if let date = bestBeforeDate(for: row, among: dates, timeZone: timeZone) {\n+                preferred.append(ExpirationCandidate(date: .candidate(date, source: row.line), labels: row.labels))\n                 continue\n             }\n-            pending.append(ExpirationCandidate(date: .needsConfirmation(line), labels: matches))\n+            pending.append(ExpirationCandidate(date: .needsConfirmation(row.line), labels: row.labels))\n         }\n         return preferred + pending\n     }\n@@ -71,16 +75,18 @@ nonisolated enum ExpirationCandidates {\n     private static let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: \":：\"))\n \n     private static func looksLikeDate(_ text: String) -> Bool {\n-        // 年月だけの印字も残す。区切りが2つある場合は、年や月の読めない桁を補わずに拾う。\n-        if text.contains(#/[\\d?？]{4}\\s*[./年／．-]\\s*[\\d?？O]/#) {\n+        // 電話番号を除くのは判定時だけ。同じ行に日付もあれば原文全体を残す。\n+        let value = text.replacing(#/0\\d{1,4}\\s*-\\s*\\d{1,4}\\s*-\\s*\\d{4}/#, with: \" \")\n+        if value.contains(#/[\\d?？]{4}\\s*[./年／．-]\\s*[\\d?？O]/#) {\n             return true\n         }\n \n-        if text.contains(#/[\\d?？]{2}\\s*[./年／．-]\\s*[\\d?？O]{1,2}\\s*[./月／．-]/#) {\n+        if value.contains(#/[\\d?？]{2}\\s*[./年／．-]\\s*[\\d?？O]{1,2}\\s*[./月／．-]/#) {\n             return true\n         }\n \n-        return text.contains(#/[\\d?？]{2}[^\\s./年／．-]{2}\\s*[./年／．-]\\s*\\S{1,2}\\s*[./月／．-]\\s*[\\d?？]/#)\n+        // 年月日の区切りがあれば、読めない月・日の桁も補わずに確認対象とする。\n+        return value.contains(#/[\\d?？]{2}[^\\s./年／．-]{2}\\s*[./年／．-]\\s*\\S{1,2}\\s*[./月／．-]\\s*\\S/#)\n     }\n \n     private static func matchingLabels(\n@@ -95,15 +101,17 @@ nonisolated enum ExpirationCandidates {\n     }\n \n     private static func bestBeforeDate(\n-        for line: RecognizedTextLine, labels: [PrintedDateLabel], dates: [RecognizedTextLine], timeZone: TimeZone\n+        for row: LabeledLine, among dates: [LabeledLine], timeZone: TimeZone\n     ) -> Date? {\n+        let (line, labels) = row\n         guard labels.count == 1, let label = labels.first, label.kind == .bestBefore else {\n             return nil\n         }\n \n         if let gap = label.gap(to: line) {\n-            // 同じラベルから等距離の印字は選ばない。\n-            let distances = dates.compactMap { label.gap(to: $0) }\n+            // 他のラベルが付いた印字を除き、同じ賞味期限の候補だけで距離を比べる。\n+            let related = dates.filter { $0.labels == [label] }\n+            let distances = related.compactMap { label.gap(to: $0.line) }\n             let contenders = distances.filter { $0 <= gap + PrintedDateLabel.tolerance }\n             guard contenders.count == 1 else {\n                 return nil",
+          "patchLines": 80,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/ExpirationCandidatesTests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 22,
+          "deletions": 1,
+          "patch": "@@ -84,6 +84,18 @@ struct ExpirationCandidatesTests {\n         #expect(candidates.first?.labels.map(\\.source) == [left, above])\n     }\n \n+    @Test func excludesInlineManufacturingDateFromDistanceComparison() throws {\n+        let label = try line(\"賞味期限\", x: 0.1, y: 0.6)\n+        let right = try line(\"2026/09/28\", x: 0.32, y: 0.6)\n+        let below = try line(\"製造日 2026/08/10\", x: 0.1, y: 0.55)\n+\n+        let candidates = ExpirationCandidates.extract(from: [below, label, right], timeZone: .gmt)\n+\n+        let expected = Date(timeIntervalSince1970: 1_790_553_600)  // 2026-09-28 00:00 UTC\n+        #expect(candidates.map(\\.date) == [.candidate(expected, source: right), .needsConfirmation(below)])\n+        #expect(candidates.first?.labels == [PrintedDateLabel(kind: .bestBefore, source: label)])\n+    }\n+\n     @Test func prioritizesOnlyTheNearestDate() throws {\n         let label = try line(\"賞味期限\", x: 0.1, y: 0.6)\n         let farther = try line(\"2026/09/29\", x: 0.1, y: 0.51)\n@@ -106,7 +118,7 @@ struct ExpirationCandidatesTests {\n     }\n \n     @Test(arguments: [\n-        \"202O.09.28\", \"2026年□月28日\", \"2026/□9/28\", \"2026年×月28日\",\n+        \"202O.09.28\", \"2026年□月28日\", \"2026/□9/28\", \"2026年×月28日\", \"2026年□月□日\",\n         \"26.09.28\", \"2026年9月\", \"2026.09.2?\", \"2026/02/29\", \"2026/09/28 2026/10/01\", \"開封後 2026/09/28\",\n     ])\n     func keepsUncertainPrintsForConfirmation(_ text: String) throws {\n@@ -117,6 +129,15 @@ struct ExpirationCandidatesTests {\n         #expect(candidates.map(\\.date) == [.needsConfirmation(original)])\n     }\n \n+    @Test func ignoresPhoneNumberButKeepsTheWholeLineWithADate() throws {\n+        let phone = try line(\"お問い合わせ 0120-12-3456\", x: 0.1, y: 0.8)\n+        let mixed = try line(\"賞味期限 2026/09/28 お問い合わせ 0120-12-3456\", x: 0.1, y: 0.6)\n+\n+        let candidates = ExpirationCandidates.extract(from: [phone, mixed], timeZone: .gmt)\n+\n+        #expect(candidates.map(\\.date) == [.needsConfirmation(mixed)])\n+    }\n+\n     @Test func ignoresLabelsAndUnrelatedTextWithoutDates() throws {\n         let lines = try [\"賞味期限\", \"しょうゆ\", \"500 mL\", \"食塩相当量 12.5g / 100g\"].map {\n             try line($0, x: 0.1, y: 0.6)",
+          "patchLines": 44,
           "truncated": false
         }
       ]
