@@ -32,6 +32,19 @@ struct OCRCandidateViewTests {
         #expect(selected.confirmation == nil)
     }
 
+    @Test func outlinesOnlyTheSelectedLineWhenPrintsAreClose() throws {
+        // 画像高が200ptなら上の行は76〜80pt、下の行は81〜85ptで、間隔は1pt。
+        let upper = try source("しょうゆ", y: 0.6, height: 0.02)
+        let lower = try source("うすくち", y: 0.575, height: 0.02)
+        let review = OCRCandidateReview(image: UIImage(), productNames: [upper, lower])
+        let first = try #require(review.candidates.first)
+        let last = try #require(review.candidates.last)
+
+        #expect(review.outlinedCandidates(selectedID: nil).map(\.source) == [upper, lower])
+        #expect(review.outlinedCandidates(selectedID: first.id).map(\.source) == [upper])
+        #expect(review.outlinedCandidates(selectedID: last.id).map(\.source) == [lower])
+    }
+
     @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {
         let line = try source("ごま油", y: 0.125)
         let original = OCRCandidateReview(image: UIImage(), productNames: [line])
@@ -61,8 +74,10 @@ struct OCRCandidateViewTests {
         #expect(choice.position == sample.position)
     }
 
-    private func source(_ text: String, x: CGFloat = 0.125, y: CGFloat) throws -> RecognizedTextLine {
-        let box = CGRect(x: x, y: y, width: 0.25, height: 0.125)
+    private func source(
+        _ text: String, x: CGFloat = 0.125, y: CGFloat, height: CGFloat = 0.125
+    ) throws -> RecognizedTextLine {
+        let box = CGRect(x: x, y: y, width: 0.25, height: height)
         return try #require(RecognizedTextLine(text: text, boundingBox: box))
     }
 }

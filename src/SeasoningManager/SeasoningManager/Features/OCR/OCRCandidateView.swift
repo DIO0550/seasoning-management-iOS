@@ -73,6 +73,14 @@ struct OCRCandidateReview {
     func selection(for id: UUID?) -> Candidate? {
         candidates.first { $0.id == id }
     }
+
+    // 近接する行の枠が選択中の印字を覆わないよう、選択後はその行だけを囲む。
+    func outlinedCandidates(selectedID: UUID?) -> [Candidate] {
+        guard let selected = selection(for: selectedID) else {
+            return candidates
+        }
+        return [selected]
+    }
 }
 
 @MainActor
@@ -130,7 +138,7 @@ struct OCRCandidateView: View {
             .scaledToFit()
             .overlay {
                 GeometryReader { proxy in
-                    ForEach(review.candidates, id: \.id) { candidate in
+                    ForEach(review.outlinedCandidates(selectedID: selectedID), id: \.id) { candidate in
                         let rect = candidate.frame(in: proxy.size)
                         let selected = candidate.id == selectedID
                         let lineWidth: CGFloat = selected ? 5 : 3
@@ -142,7 +150,6 @@ struct OCRCandidateView: View {
                             // 線の内側が印字の端に接するよう、中心を保ったまま各辺を線幅の半分だけ広げる。
                             .frame(width: rect.width + lineWidth, height: rect.height + lineWidth)
                             .position(x: rect.midX, y: rect.midY)
-                            .zIndex(selected ? 1 : 0)
                     }
                 }
             }
