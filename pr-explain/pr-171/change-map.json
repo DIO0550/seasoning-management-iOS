@@ -1,0 +1,95 @@
+{
+  "version": 2,
+  "pr": 171,
+  "headBranch": "codex/issue-53-ocr-candidate-view",
+  "baseBranch": "master",
+  "mergeBase": "10a61821bd7a15ca71fe4497e0c675691624850b",
+  "head": "7790efc264df40d870942c5dccfd18cba3fe282b",
+  "groups": [
+    {
+      "label": "単体テスト",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 68,
+          "deletions": 0,
+          "changed": true,
+          "target": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+        }
+      ]
+    },
+    {
+      "label": "アプリ(その他)",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 179,
+          "deletions": 0,
+          "changed": true,
+          "target": null
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "name": "distinguishesIdenticalPrintsAndDoesNotConfirmManufacturingDate"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "name": "mapsVisionCoordinatesToTheDisplayedImage"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "name": "newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "name": "requiresAnExplicitChoiceAndPreservesOriginalText"
+      }
+    ],
+    "removed": [],
+    "files": [
+      "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift"
+    ]
+  },
+  "commits": [
+    {
+      "sha": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-16T13:48:10Z",
+      "subject": "OCRの候補を元画像で照合して1件だけ確定できる画面を追加",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 179,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,179 @@\n+import SwiftUI\n+import UIKit\n+\n+/// 認識結果を受け取ったときに一度作り、画像と候補をまとめて保持する。\n+struct OCRCandidateReview {\n+    enum Action: Equatable {\n+        case productName(RecognizedTextLine)\n+        case expiration(Date, source: RecognizedTextLine)\n+        case retake\n+        case choosePhoto\n+        case manualInput\n+        case cancel\n+    }\n+\n+    struct Candidate {\n+        let id = UUID()\n+        let number: Int\n+        let source: RecognizedTextLine\n+        let labels: String\n+        let confirmation: Action?\n+\n+        // Vision は向き補正済みの画像の左下が原点。表示画像の左上を原点に変換する。\n+        func frame(in size: CGSize) -> CGRect {\n+            let box = source.boundingBox\n+            return CGRect(\n+                x: box.minX * size.width,\n+                y: (1 - box.maxY) * size.height,\n+                width: box.width * size.width,\n+                height: box.height * size.height\n+            )\n+        }\n+\n+        var position: String {\n+            let box = source.boundingBox\n+            let vertical = third(box.midY, low: \"下段\", middle: \"中段\", high: \"上段\")\n+            let horizontal = third(box.midX, low: \"左\", middle: \"中央\", high: \"右\")\n+            return \"\\(vertical)・\\(horizontal)\"\n+        }\n+\n+        private func third(_ coordinate: CGFloat, low: String, middle: String, high: String) -> String {\n+            if coordinate < 1.0 / 3 {\n+                return low\n+            }\n+            return coordinate > 2.0 / 3 ? high : middle\n+        }\n+    }\n+\n+    let image: UIImage\n+    let candidates: [Candidate]\n+\n+    init(image: UIImage, productNames: [RecognizedTextLine]) {\n+        self.image = image\n+        candidates = productNames.enumerated().map { index, line in\n+            Candidate(number: index + 1, source: line, labels: \"\", confirmation: .productName(line))\n+        }\n+    }\n+\n+    init(image: UIImage, expirations: [ExpirationCandidate]) {\n+        self.image = image\n+        candidates = expirations.enumerated().map { index, candidate in\n+            let labels = candidate.labels.map(\\.kind.rawValue).joined(separator: \"・\")\n+            switch candidate.date {\n+            case .candidate(let date, let line):\n+                return Candidate(\n+                    number: index + 1, source: line, labels: labels, confirmation: .expiration(date, source: line)\n+                )\n+            case .needsConfirmation(let line):\n+                return Candidate(number: index + 1, source: line, labels: labels, confirmation: nil)\n+            }\n+        }\n+    }\n+\n+    func selection(for id: UUID?) -> Candidate? {\n+        candidates.first { $0.id == id }\n+    }\n+}\n+\n+@MainActor\n+struct OCRCandidateView: View {\n+    private let review: OCRCandidateReview\n+    private let onAction: @MainActor (OCRCandidateReview.Action) -> Void\n+\n+    @State private var selectedID: UUID?\n+\n+    init(review: OCRCandidateReview, onAction: @escaping @MainActor (OCRCandidateReview.Action) -> Void) {\n+        self.review = review\n+        self.onAction = onAction\n+    }\n+\n+    var body: some View {\n+        let selected = review.selection(for: selectedID)\n+\n+        GeometryReader { proxy in\n+            VStack(spacing: 0) {\n+                originalImage\n+                    .frame(height: proxy.size.height / 3)\n+\n+                Form {\n+                    Section(\"読み取った候補\") {\n+                        if review.candidates.isEmpty {\n+                            Text(\"候補がありません。別の画像を使うか、手入力してください。\")\n+                        }\n+                        ForEach(review.candidates, id: \\.id) { candidate in\n+                            row(candidate, selected: candidate.id == selectedID)\n+                        }\n+                    }\n+\n+                    Button(\"選んだ候補を確定\") {\n+                        if let confirmation = selected?.confirmation {\n+                            onAction(confirmation)\n+                        }\n+                    }\n+                    .disabled(selected?.confirmation == nil)\n+\n+                    Section {\n+                        Button(\"再撮影する\") { onAction(.retake) }\n+                        Button(\"別の写真を選ぶ\") { onAction(.choosePhoto) }\n+                        Button(\"手入力に戻る\") { onAction(.manualInput) }\n+                        Button(\"キャンセル\", role: .cancel) { onAction(.cancel) }\n+                    }\n+                }\n+            }\n+        }\n+        .navigationTitle(\"読み取り結果の確認\")\n+    }\n+\n+    private var originalImage: some View {\n+        Image(uiImage: review.image)\n+            .resizable()\n+            .scaledToFit()\n+            .overlay {\n+                GeometryReader { proxy in\n+                    ForEach(review.candidates, id: \\.id) { candidate in\n+                        let rect = candidate.frame(in: proxy.size)\n+                        let selected = candidate.id == selectedID\n+                        let lineWidth: CGFloat = selected ? 5 : 3\n+                        Rectangle()\n+                            .stroke(.black, lineWidth: lineWidth)\n+                            .overlay {\n+                                Rectangle().stroke(selected ? Color.yellow : Color.white, lineWidth: lineWidth - 2)\n+                            }\n+                            // 線の内側が印字の端に接するよう、中心を保ったまま各辺を線幅の半分だけ広げる。\n+                            .frame(width: rect.width + lineWidth, height: rect.height + lineWidth)\n+                            .position(x: rect.midX, y: rect.midY)\n+                            .zIndex(selected ? 1 : 0)\n+                    }\n+                }\n+            }\n+            .accessibilityHidden(true)\n+    }\n+\n+    private func row(_ candidate: OCRCandidateReview.Candidate, selected: Bool) -> some View {\n+        Button {\n+            selectedID = candidate.id\n+        } label: {\n+            HStack {\n+                Image(systemName: selected ? \"checkmark.circle.fill\" : \"circle\")\n+                    .accessibilityHidden(true)\n+                VStack(alignment: .leading) {\n+                    Text(\"候補 \\(candidate.number)　\\(candidate.position)\")\n+                        .font(.subheadline)\n+                    if !candidate.labels.isEmpty {\n+                        Text(candidate.labels)\n+                            .font(.caption)\n+                    }\n+                    Text(candidate.source.text)\n+                        .foregroundStyle(.primary)\n+                    if candidate.confirmation == nil {\n+                        Text(\"要確認。印字を確認して手入力してください。\")\n+                    }\n+                }\n+            }\n+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)\n+            .contentShape(Rectangle())\n+        }\n+        .accessibilityAddTraits(selected ? .isSelected : [])\n+        .accessibilityHint(\"画像上の位置を強調します。\")\n+    }\n+}",
+          "patchLines": 180,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+          "status": "A",
+          "oldPath": null,
+          "additions": 68,
+          "deletions": 0,
+          "patch": "@@ -0,0 +1,68 @@\n+import Testing\n+import UIKit\n+\n+@testable import SeasoningManager\n+\n+@MainActor\n+struct OCRCandidateViewTests {\n+    @Test func requiresAnExplicitChoiceAndPreservesOriginalText() throws {\n+        let line = try source(\"　しょうゆ  \", y: 0.75)\n+        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n+\n+        #expect(review.selection(for: nil) == nil)\n+        let choice = try #require(review.candidates.first)\n+        #expect(review.selection(for: choice.id)?.confirmation == .productName(line))\n+    }\n+\n+    @Test func distinguishesIdenticalPrintsAndDoesNotConfirmManufacturingDate() throws {\n+        let upper = try source(\"2026/09/28\", y: 0.75)\n+        let lower = try source(upper.text, y: 0.125)\n+        let date = Date(timeIntervalSince1970: 1_790_553_600)\n+        let bestBefore = ExpirationCandidate(date: .candidate(date, source: upper), labels: [])\n+        let label = PrintedDateLabel(kind: .manufactured, source: try source(\"製造日\", y: 0.25))\n+        let manufactured = ExpirationCandidate(date: .needsConfirmation(lower), labels: [label])\n+        let review = OCRCandidateReview(image: UIImage(), expirations: [bestBefore, manufactured])\n+\n+        let first = try #require(review.candidates.first)\n+        let last = try #require(review.candidates.last)\n+        #expect(review.selection(for: first.id)?.confirmation == .expiration(date, source: upper))\n+        let selected = try #require(review.selection(for: last.id))\n+        #expect(selected.source == lower)\n+        #expect(selected.labels == \"製造日\")\n+        #expect(selected.confirmation == nil)\n+    }\n+\n+    @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {\n+        let line = try source(\"ごま油\", y: 0.125)\n+        let original = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let oldID = try #require(original.candidates.first?.id)\n+\n+        let next = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let empty = OCRCandidateReview(image: UIImage(), productNames: [])\n+        #expect(next.selection(for: oldID) == nil)\n+        #expect(empty.selection(for: oldID) == nil)\n+    }\n+\n+    @Test(arguments: [\n+        (0.125, 0.75, 25.0, 10.0, \"上段・左\"),\n+        (0.75, 0.75, 150.0, 10.0, \"上段・右\"),\n+        (0.375, 0.5, 75.0, 30.0, \"中段・中央\"),\n+        (0.75, 0.125, 150.0, 60.0, \"下段・右\"),\n+    ])\n+    func mapsVisionCoordinatesToTheDisplayedImage(\n+        _ sample: (x: Double, y: Double, left: Double, top: Double, position: String)\n+    ) throws {\n+        let line = try source(\"みそ\", x: sample.x, y: sample.y)\n+        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let choice = try #require(review.candidates.first)\n+\n+        let frame = choice.frame(in: CGSize(width: 200, height: 80))\n+        #expect(frame == CGRect(x: sample.left, y: sample.top, width: 50, height: 10))\n+        #expect(choice.position == sample.position)\n+    }\n+\n+    private func source(_ text: String, x: CGFloat = 0.125, y: CGFloat) throws -> RecognizedTextLine {\n+        let box = CGRect(x: x, y: y, width: 0.25, height: 0.125)\n+        return try #require(RecognizedTextLine(text: text, boundingBox: box))\n+    }\n+}",
+          "patchLines": 69,
+          "truncated": false
+        }
+      ]
+    }
+  ],
+  "dependencies": []
+}

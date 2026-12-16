@@ -1,0 +1,603 @@
+{
+  "version": 1,
+  "pr": 171,
+  "sha": "7790efc264df40d870942c5dccfd18cba3fe282b",
+  "issue": 53,
+  "overview": {
+    "title": "元画像と読み取り候補を見比べて1件を選ぶ",
+    "lead": "同じ日付が2か所に印字されていても、原文と位置を保って選べます。今回は画面単体を追加し、アプリから開く処理は #59 で接続します。",
+    "before": [
+      {
+        "text": "商品名や賞味期限を抽出できても、印字の位置を見ながら選ぶ共通画面はありませんでした。"
+      }
+    ],
+    "after": [
+      {
+        "text": "候補を選ぶと、元画像の該当箇所を黄色い枠で示します。"
+      },
+      {
+        "text": "要確認の行では確定できません。再撮影、別の写真、手入力、キャンセルを選べます。"
+      }
+    ],
+    "highlights": [
+      {
+        "title": "製造日を誤って確定しない",
+        "text": "同じ印字でも、要確認の行には確定用の値を持たせません。",
+        "go": {
+          "kind": "message",
+          "id": "date"
+        }
+      },
+      {
+        "title": "画像のどこにあるか",
+        "text": "枠と読み上げ用の位置を同じ印字から求めます。",
+        "go": {
+          "kind": "file",
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+        }
+      }
+    ]
+  },
+  "features": [
+    {
+      "id": "ocr",
+      "label": "読み取り結果の確認",
+      "role": "印字と候補を見比べ、選択後に利用者が決定する。"
+    }
+  ],
+  "concepts": [
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+      "name": "確認画面",
+      "role": "候補の選択、枠の表示、操作の通知を担当します。",
+      "feature": "ocr",
+      "change": "選択中の識別子だけを状態として持ちます。"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift",
+      "name": "文字と位置",
+      "role": "認識したままの文字列と向き補正後の矩形を保持します。",
+      "feature": "ocr"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationCandidates.swift",
+      "name": "期限の印字",
+      "role": "期限として確定できる日付と、手入力が必要な印字を分けます。",
+      "feature": "ocr"
+    },
+    {
+      "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+      "name": "候補確認のテスト",
+      "role": "確定値と印字位置を照合します。",
+      "feature": "ocr"
+    }
+  ],
+  "messages": [
+    {
+      "id": "source",
+      "from": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/OCR/VisionTextRecognizer.swift",
+      "kind": "qry",
+      "name": "原文と位置を参照する",
+      "code": "source.boundingBox",
+      "via": "state",
+      "returns": "画像上の印字範囲",
+      "status": "added"
+    },
+    {
+      "id": "date",
+      "from": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+      "to": "src/SeasoningManager/SeasoningManager/Features/OCR/ExpirationCandidates.swift",
+      "kind": "qry",
+      "name": "日付の判定を参照する",
+      "code": "candidate.date",
+      "via": "state",
+      "returns": "確定できる日付または要確認の原文",
+      "status": "added"
+    }
+  ],
+  "flows": [
+    {
+      "id": "name",
+      "label": "商品名を照合する",
+      "steps": [
+        "source"
+      ]
+    },
+    {
+      "id": "expiry",
+      "label": "期限の種類と位置を確かめる",
+      "steps": [
+        "date",
+        "source"
+      ]
+    }
+  ],
+  "commitStories": [
+    {
+      "sha": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "phase": "core",
+      "role": "印字を照合する画面を追加し、選択と座標の境界をテストする",
+      "why": "同じ文字列が別の場所に並ぶため、原文と位置を持つ候補を識別子で区別します。画面の確定とフォームの保存を分け、後続の接続で値を誤って上書きしないようにします。",
+      "flows": [
+        "name",
+        "expiry"
+      ],
+      "before": [
+        {
+          "text": "商品名や賞味期限を抽出できても、印字の位置を見ながら選ぶ共通画面はありませんでした。"
+        }
+      ],
+      "after": [
+        {
+          "text": "候補を選ぶと、元画像の該当箇所を黄色い枠で示します。"
+        },
+        {
+          "text": "要確認の行では確定できません。再撮影、別の写真、手入力、キャンセルを選べます。"
+        }
+      ],
+      "review": [
+        "要確認の行を選んだ後で直前の日付を確定できないか。",
+        "小さい印字が枠線で隠れず、選択した位置を識別できるか。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "start": 67,
+          "end": 68,
+          "text": "元の行を保ち、確定できる値だけを空にします。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "start": 141,
+          "end": 145,
+          "text": "線の内側が文字に重ならないように、枠の大きさを線幅分だけ増やします。"
+        }
+      ]
+    }
+  ],
+  "suites": [
+    {
+      "id": "review",
+      "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+      "label": "印字の確認と選択"
+    }
+  ],
+  "tests": [
+    {
+      "id": "raw",
+      "name": "requiresAnExplicitChoiceAndPreservesOriginalText",
+      "why": "先頭の自動確定や空白の削除を防ぐ",
+      "given": "全角空白と末尾の空白を含む「しょうゆ」が1行ある",
+      "when": "未選択の状態を調べ、その後にこの行を選ぶ",
+      "then": "最初は値がなく、選択後は元の行全体を商品名として返せる",
+      "techniques": [
+        "state",
+        "boundary"
+      ],
+      "covers": [
+        "source"
+      ],
+      "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "start": 8,
+        "end": 15,
+        "text": "    @Test func requiresAnExplicitChoiceAndPreservesOriginalText() throws {\n        let line = try source(\"　しょうゆ  \", y: 0.75)\n        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n\n        #expect(review.selection(for: nil) == nil)\n        let choice = try #require(review.candidates.first)\n        #expect(review.selection(for: choice.id)?.confirmation == .productName(line))\n    }"
+      },
+      "suite": "review",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ]
+    },
+    {
+      "id": "dates",
+      "name": "distinguishesIdenticalPrintsAndDoesNotConfirmManufacturingDate",
+      "why": "同じ数字でも印字の意味を保つ",
+      "given": "上の期限と下の製造日に同じ日付が印字されている",
+      "when": "各行の識別子で順に候補を取り出す",
+      "then": "上の行は期限として渡せる。下の行は製造日の表示と原文が残り、期限として確定できない",
+      "techniques": [
+        "state",
+        "regression"
+      ],
+      "covers": [
+        "date"
+      ],
+      "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "start": 17,
+        "end": 33,
+        "text": "    @Test func distinguishesIdenticalPrintsAndDoesNotConfirmManufacturingDate() throws {\n        let upper = try source(\"2026/09/28\", y: 0.75)\n        let lower = try source(upper.text, y: 0.125)\n        let date = Date(timeIntervalSince1970: 1_790_553_600)\n        let bestBefore = ExpirationCandidate(date: .candidate(date, source: upper), labels: [])\n        let label = PrintedDateLabel(kind: .manufactured, source: try source(\"製造日\", y: 0.25))\n        let manufactured = ExpirationCandidate(date: .needsConfirmation(lower), labels: [label])\n        let review = OCRCandidateReview(image: UIImage(), expirations: [bestBefore, manufactured])\n\n        let first = try #require(review.candidates.first)\n        let last = try #require(review.candidates.last)\n        #expect(review.selection(for: first.id)?.confirmation == .expiration(date, source: upper))\n        let selected = try #require(review.selection(for: last.id))\n        #expect(selected.source == lower)\n        #expect(selected.labels == \"製造日\")\n        #expect(selected.confirmation == nil)\n    }"
+      },
+      "suite": "review",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ]
+    },
+    {
+      "id": "old",
+      "name": "newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition",
+      "why": "前の選択が別の写真に残るのを防ぐ",
+      "given": "前の画像で「ごま油」を選んである",
+      "when": "同じ印字と位置を持つ別の認識結果、および空の結果で元の識別子を探す",
+      "then": "どちらも選択なしになる",
+      "techniques": [
+        "boundary",
+        "state"
+      ],
+      "covers": [
+        "source"
+      ],
+      "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "start": 35,
+        "end": 44,
+        "text": "    @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {\n        let line = try source(\"ごま油\", y: 0.125)\n        let original = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let oldID = try #require(original.candidates.first?.id)\n\n        let next = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let empty = OCRCandidateReview(image: UIImage(), productNames: [])\n        #expect(next.selection(for: oldID) == nil)\n        #expect(empty.selection(for: oldID) == nil)\n    }"
+      },
+      "suite": "review",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ]
+    },
+    {
+      "id": "geo",
+      "name": "mapsVisionCoordinatesToTheDisplayedImage",
+      "why": "上下の反転ミスと縦横の取り違えを検出する",
+      "given": "幅200、高さ80の表示領域と4種類の印字位置がある",
+      "when": "画像上の矩形と読み上げ用の位置を求める",
+      "then": "上段左、上段右、中段中央、下段右で表示枠と位置の説明が一致する",
+      "techniques": [
+        "equivalence",
+        "regression"
+      ],
+      "covers": [
+        "source"
+      ],
+      "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "start": 46,
+        "end": 62,
+        "text": "    @Test(arguments: [\n        (0.125, 0.75, 25.0, 10.0, \"上段・左\"),\n        (0.75, 0.75, 150.0, 10.0, \"上段・右\"),\n        (0.375, 0.5, 75.0, 30.0, \"中段・中央\"),\n        (0.75, 0.125, 150.0, 60.0, \"下段・右\"),\n    ])\n    func mapsVisionCoordinatesToTheDisplayedImage(\n        _ sample: (x: Double, y: Double, left: Double, top: Double, position: String)\n    ) throws {\n        let line = try source(\"みそ\", x: sample.x, y: sample.y)\n        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let choice = try #require(review.candidates.first)\n\n        let frame = choice.frame(in: CGSize(width: 200, height: 80))\n        #expect(frame == CGRect(x: sample.left, y: sample.top, width: 50, height: 10))\n        #expect(choice.position == sample.position)\n    }"
+      },
+      "suite": "review",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ],
+      "values": {
+        "columns": [
+          "左下からの比率 (x, y)",
+          "表示位置 (左, 上)",
+          "読み上げ"
+        ],
+        "rows": [
+          {
+            "cells": [
+              "0.125, 0.75",
+              "25, 10",
+              "上段・左"
+            ]
+          },
+          {
+            "cells": [
+              "0.75, 0.75",
+              "150, 10",
+              "上段・右"
+            ]
+          },
+          {
+            "cells": [
+              "0.375, 0.5",
+              "75, 30",
+              "中段・中央"
+            ]
+          },
+          {
+            "cells": [
+              "0.75, 0.125",
+              "150, 60",
+              "下段・右"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "impact": {
+    "title": "元画像と読み取り候補を見比べて1件を選ぶ",
+    "lead": "確認画面を用意しました。撮影後にこの画面を開く操作は、後続の変更で追加します。",
+    "changed": {
+      "before": [
+        {
+          "text": "商品名や賞味期限を抽出できても、印字の位置を見ながら選ぶ共通画面はありませんでした。"
+        }
+      ],
+      "after": [
+        {
+          "text": "候補を選ぶと、元画像の該当箇所を黄色い枠で示します。"
+        },
+        {
+          "text": "要確認の行では確定できません。再撮影、別の写真、手入力、キャンセルを選べます。"
+        }
+      ]
+    },
+    "added": [
+      {
+        "label": "製造日と賞味期限が同じ日",
+        "before": [],
+        "after": [
+          {
+            "text": "製造日の行も見比べられます。選んでも期限としての確定はできません。"
+          }
+        ],
+        "tests": [
+          "dates"
+        ]
+      },
+      {
+        "label": "撮り直した場合",
+        "before": [],
+        "after": [
+          {
+            "text": "同じ商品名が同じ位置に写っていても、もう一度選ぶ必要があります。"
+          }
+        ],
+        "tests": [
+          "old"
+        ]
+      },
+      {
+        "label": "読み上げで確認する場合",
+        "before": [],
+        "after": [
+          {
+            "text": "候補には番号と「上段・右」などの位置を添えます。候補を選んでから、別のボタンで確定します。"
+          }
+        ],
+        "text": "位置の計算を単体テストで扱います。実際の読み上げとボタン操作は実機確認が必要です。",
+        "tests": [
+          "geo"
+        ]
+      }
+    ],
+    "kept": [
+      {
+        "text": "認識用の画像や候補をこの画面から保存することはありません。"
+      }
+    ]
+  },
+  "primers": [
+    {
+      "id": "state",
+      "kind": "language",
+      "label": "@State と Optional",
+      "gist": "選んだ1件だけを画面に覚えさせます。",
+      "category": "Swift と画面の基本",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "SwiftUI は表示内容を組み立て直すことがあります。変数の前に @State を付けると、同じ画面が表示されている間、利用者が変更した値を SwiftUI が保持します。型の後ろの「?」は値がない状態も表せるという意味です。 また、@ は宣言に規則を付ける記号です。actor は処理が同時に状態を書き換えないようにする仕組みで、MainActor は画面の更新を受け持つメインスレッド上で処理を順番に実行します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 78,
+            "end": 91,
+            "text": "@MainActor\nstruct OCRCandidateView: View {\n    private let review: OCRCandidateReview\n    private let onAction: @MainActor (OCRCandidateReview.Action) -> Void\n\n    @State private var selectedID: UUID?\n\n    init(review: OCRCandidateReview, onAction: @escaping @MainActor (OCRCandidateReview.Action) -> Void) {\n        self.review = review\n        self.onAction = onAction\n    }\n\n    var body: some View {\n        let selected = review.selection(for: selectedID)"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ここで覚えるのは候補の識別子です。最初は値がなく、候補を押すとその行の ID に入れ替わります。画面を描き直すたびに現在の候補からその ID を探すので、別の写真の候補は確定できません。"
+        },
+        {
+          "kind": "caution",
+          "text": "画像と候補をまとめた値は認識が終わったときに一度作ります。描画のたびに作ると識別子が変わり、選択が外れます。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 78,
+            "end": 91
+          },
+          "text": "@State と Optional",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "action",
+      "kind": "language",
+      "label": "列挙型と関連値",
+      "gist": "操作の種類によって、一緒に渡す情報を変えます。",
+      "category": "Swift と画面の基本",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "Swift の enum は、いくつかの選択肢のうち一つを表す型です。各 case の括弧に書いた型の値を、その選択肢に添えられます。これを関連値と呼びます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 4,
+            "end": 20,
+            "text": "/// 認識結果を受け取ったときに一度作り、画像と候補をまとめて保持する。\nstruct OCRCandidateReview {\n    enum Action: Equatable {\n        case productName(RecognizedTextLine)\n        case expiration(Date, source: RecognizedTextLine)\n        case retake\n        case choosePhoto\n        case manualInput\n        case cancel\n    }\n\n    struct Candidate {\n        let id = UUID()\n        let number: Int\n        let source: RecognizedTextLine\n        let labels: String\n        let confirmation: Action?"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "商品名には認識した行、期限には日付と元の行を添えます。やり直しやキャンセルには何も添えません。呼び出し側は、どのボタンが押されたかを受け取って次の画面を決められます。"
+        },
+        {
+          "kind": "caution",
+          "text": "要確認の行は一覧に残しても、確定時に渡す値は空のままです。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 4,
+            "end": 20
+          },
+          "text": "列挙型と関連値",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "selection",
+      "kind": "codebase",
+      "label": "同じ日付を見分ける",
+      "gist": "印字を選ぶことと、期限として確定することを分けます。",
+      "category": "読み取り結果の確認",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "上と下の両方に同じ日付があり、下だけが製造日だとします。文字列の一致で検索すると、下を押したのに上の賞味期限を返してしまいます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 58,
+            "end": 75,
+            "text": "    init(image: UIImage, expirations: [ExpirationCandidate]) {\n        self.image = image\n        candidates = expirations.enumerated().map { index, candidate in\n            let labels = candidate.labels.map(\\.kind.rawValue).joined(separator: \"・\")\n            switch candidate.date {\n            case .candidate(let date, let line):\n                return Candidate(\n                    number: index + 1, source: line, labels: labels, confirmation: .expiration(date, source: line)\n                )\n            case .needsConfirmation(let line):\n                return Candidate(number: index + 1, source: line, labels: labels, confirmation: nil)\n            }\n        }\n    }\n\n    func selection(for id: UUID?) -> Candidate? {\n        candidates.first { $0.id == id }\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "抽出時の判定を switch で読み、日付を渡せる行にだけ確定用の値を持たせます。選び直したら現在の識別子で行を探し直します。下の製造日を選ぶと、原文と位置は残っても確定ボタンは無効になります。"
+        },
+        {
+          "kind": "caution",
+          "text": "ここで日付の解釈をやり直したり、欠けた月日を補ったりしません。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 58,
+            "end": 75
+          },
+          "text": "同じ日付を見分ける",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ],
+      "status": "added",
+      "tests": [
+        "dates",
+        "old"
+      ]
+    },
+    {
+      "id": "frame",
+      "kind": "codebase",
+      "label": "左下を基準にした位置を画面に合わせる",
+      "gist": "文字枠の上端から、画像の上までの距離を求めます。",
+      "category": "読み取り結果の確認",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "Vision は左下を原点として、画像全体の幅と高さをそれぞれ1で表します。画面の縦位置は上から下へ増えます。表示画像が幅200、高さ80なら、横の比率0.75は左から150の位置です。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 22,
+            "end": 38,
+            "text": "        // Vision は向き補正済みの画像の左下が原点。表示画像の左上を原点に変換する。\n        func frame(in size: CGSize) -> CGRect {\n            let box = source.boundingBox\n            return CGRect(\n                x: box.minX * size.width,\n                y: (1 - box.maxY) * size.height,\n                width: box.width * size.width,\n                height: box.height * size.height\n            )\n        }\n\n        var position: String {\n            let box = source.boundingBox\n            let vertical = third(box.midY, low: \"下段\", middle: \"中段\", high: \"上段\")\n            let horizontal = third(box.midX, low: \"左\", middle: \"中央\", high: \"右\")\n            return \"\\(vertical)・\\(horizontal)\"\n        }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "印字の下端が0.75、高さが0.125なら、上端は0.875です。上の余白は1から0.875を引いた0.125なので、画面の上から10の位置に枠を置きます。音声で伝える位置には枠の中心を使います。"
+        },
+        {
+          "kind": "caution",
+          "text": "下端をそのまま反転すると文字の高さだけ枠がずれます。画像の向きは認識処理ですでに反映されています。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 22,
+            "end": 38
+          },
+          "text": "左下を基準にした位置を画面に合わせる",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ],
+      "status": "added",
+      "tests": [
+        "geo"
+      ]
+    },
+    {
+      "id": "notify",
+      "kind": "codebase",
+      "label": "候補を確定する操作",
+      "gist": "選択しただけでは入力値を渡しません。",
+      "category": "読み取り結果の確認",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "候補一覧と確定ボタンを別の操作にしています。行を選ぶ間は画像の枠と選択状態が変わり、ほかの印字を見比べられます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 98,
+            "end": 120,
+            "text": "                Form {\n                    Section(\"読み取った候補\") {\n                        if review.candidates.isEmpty {\n                            Text(\"候補がありません。別の画像を使うか、手入力してください。\")\n                        }\n                        ForEach(review.candidates, id: \\.id) { candidate in\n                            row(candidate, selected: candidate.id == selectedID)\n                        }\n                    }\n\n                    Button(\"選んだ候補を確定\") {\n                        if let confirmation = selected?.confirmation {\n                            onAction(confirmation)\n                        }\n                    }\n                    .disabled(selected?.confirmation == nil)\n\n                    Section {\n                        Button(\"再撮影する\") { onAction(.retake) }\n                        Button(\"別の写真を選ぶ\") { onAction(.choosePhoto) }\n                        Button(\"手入力に戻る\") { onAction(.manualInput) }\n                        Button(\"キャンセル\", role: .cancel) { onAction(.cancel) }\n                    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "確認できる値があるときだけ確定ボタンを有効にします。ボタンの中でも値を取り出せたときだけ呼び出し元へ渡します。再撮影やキャンセルなどは個別の操作として渡します。"
+        },
+        {
+          "kind": "caution",
+          "text": "今回の単体テストは確定値の有無を検証します。実機での読み上げや操作通知は画面の接続後に確認が必要です。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 98,
+            "end": 120
+          },
+          "text": "候補を確定する操作",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ],
+      "status": "added",
+      "tests": [
+        "raw",
+        "dates"
+      ]
+    }
+  ]
+}
