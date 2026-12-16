@@ -304,6 +304,22 @@
           }
         ]
       }
+    },
+    {
+      "id": "voiceCheck",
+      "suite": "review",
+      "name": "候補を読み上げて選び、確定の操作を区別する",
+      "techniques": [
+        "state"
+      ],
+      "why": "選んだだけで入力を変えてしまう誤りを防ぐ",
+      "given": "同じ読み取り結果が複数の位置にある",
+      "when": "音声で候補を選んでから確定する",
+      "then": "選択中の位置と状態を識別でき、確定を押すまで入力は変わらない",
+      "todo": true,
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ]
     }
   ],
   "impact": {
@@ -359,7 +375,8 @@
         ],
         "text": "位置の計算を単体テストで扱います。実際の読み上げとボタン操作は実機確認が必要です。",
         "tests": [
-          "geo"
+          "geo",
+          "voiceCheck"
         ]
       }
     ],
@@ -597,6 +614,54 @@
       "tests": [
         "raw",
         "dates"
+      ]
+    },
+    {
+      "id": "voice",
+      "kind": "codebase",
+      "label": "音声で選択と確定を聞き分ける",
+      "gist": "候補のボタンは選択を変え、確定ボタンは結果を渡します。",
+      "category": "読み取り結果の確認",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "VoiceOver は、画面にある部品の名前や状態を音声で伝える iOS の機能です。画像の枠を見なくても位置が分かるように、候補番号と「上段・右」のような位置を原文に添えます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 152,
+            "end": 177,
+            "text": "    private func row(_ candidate: OCRCandidateReview.Candidate, selected: Bool) -> some View {\n        Button {\n            selectedID = candidate.id\n        } label: {\n            HStack {\n                Image(systemName: selected ? \"checkmark.circle.fill\" : \"circle\")\n                    .accessibilityHidden(true)\n                VStack(alignment: .leading) {\n                    Text(\"候補 \\(candidate.number)　\\(candidate.position)\")\n                        .font(.subheadline)\n                    if !candidate.labels.isEmpty {\n                        Text(candidate.labels)\n                            .font(.caption)\n                    }\n                    Text(candidate.source.text)\n                        .foregroundStyle(.primary)\n                    if candidate.confirmation == nil {\n                        Text(\"要確認。印字を確認して手入力してください。\")\n                    }\n                }\n            }\n            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)\n            .contentShape(Rectangle())\n        }\n        .accessibilityAddTraits(selected ? .isSelected : [])\n        .accessibilityHint(\"画像上の位置を強調します。\")"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "行を押すと `selectedID` だけが変わります。選択中の行には `.isSelected` という特性を付け、チェックマークの画像は読み上げから外します。要確認の行には手入力が必要なことも表示します。"
+        },
+        {
+          "kind": "caution",
+          "text": "読み上げ順序や画面上のタップは単体テストの対象外です。接続後は、候補を選んでから確定までの間に入力が変わらないことを実機で確認します。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 152,
+            "end": 177
+          },
+          "text": "音声で選択と確定を聞き分ける",
+          "shas": [
+            "7790efc264df40d870942c5dccfd18cba3fe282b"
+          ]
+        }
+      ],
+      "status": "added",
+      "tests": [
+        "geo",
+        "voiceCheck"
       ]
     }
   ]
