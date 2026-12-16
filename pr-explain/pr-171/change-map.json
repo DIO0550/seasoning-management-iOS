@@ -4,7 +4,7 @@
   "headBranch": "codex/issue-53-ocr-candidate-view",
   "baseBranch": "master",
   "mergeBase": "10a61821bd7a15ca71fe4497e0c675691624850b",
-  "head": "7790efc264df40d870942c5dccfd18cba3fe282b",
+  "head": "87430c56d7b68a2276e7c94de5deda7259880aa5",
   "groups": [
     {
       "label": "単体テスト",
@@ -13,7 +13,7 @@
           "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 68,
+          "additions": 83,
           "deletions": 0,
           "changed": true,
           "target": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
@@ -27,7 +27,7 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 179,
+          "additions": 186,
           "deletions": 0,
           "changed": true,
           "target": null
@@ -48,6 +48,10 @@
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
         "name": "newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "name": "outlinesOnlyTheSelectedLineWhenPrintsAreClose"
       },
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
@@ -86,6 +90,36 @@
           "deletions": 0,
           "patch": "@@ -0,0 +1,68 @@\n+import Testing\n+import UIKit\n+\n+@testable import SeasoningManager\n+\n+@MainActor\n+struct OCRCandidateViewTests {\n+    @Test func requiresAnExplicitChoiceAndPreservesOriginalText() throws {\n+        let line = try source(\"　しょうゆ  \", y: 0.75)\n+        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n+\n+        #expect(review.selection(for: nil) == nil)\n+        let choice = try #require(review.candidates.first)\n+        #expect(review.selection(for: choice.id)?.confirmation == .productName(line))\n+    }\n+\n+    @Test func distinguishesIdenticalPrintsAndDoesNotConfirmManufacturingDate() throws {\n+        let upper = try source(\"2026/09/28\", y: 0.75)\n+        let lower = try source(upper.text, y: 0.125)\n+        let date = Date(timeIntervalSince1970: 1_790_553_600)\n+        let bestBefore = ExpirationCandidate(date: .candidate(date, source: upper), labels: [])\n+        let label = PrintedDateLabel(kind: .manufactured, source: try source(\"製造日\", y: 0.25))\n+        let manufactured = ExpirationCandidate(date: .needsConfirmation(lower), labels: [label])\n+        let review = OCRCandidateReview(image: UIImage(), expirations: [bestBefore, manufactured])\n+\n+        let first = try #require(review.candidates.first)\n+        let last = try #require(review.candidates.last)\n+        #expect(review.selection(for: first.id)?.confirmation == .expiration(date, source: upper))\n+        let selected = try #require(review.selection(for: last.id))\n+        #expect(selected.source == lower)\n+        #expect(selected.labels == \"製造日\")\n+        #expect(selected.confirmation == nil)\n+    }\n+\n+    @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {\n+        let line = try source(\"ごま油\", y: 0.125)\n+        let original = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let oldID = try #require(original.candidates.first?.id)\n+\n+        let next = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let empty = OCRCandidateReview(image: UIImage(), productNames: [])\n+        #expect(next.selection(for: oldID) == nil)\n+        #expect(empty.selection(for: oldID) == nil)\n+    }\n+\n+    @Test(arguments: [\n+        (0.125, 0.75, 25.0, 10.0, \"上段・左\"),\n+        (0.75, 0.75, 150.0, 10.0, \"上段・右\"),\n+        (0.375, 0.5, 75.0, 30.0, \"中段・中央\"),\n+        (0.75, 0.125, 150.0, 60.0, \"下段・右\"),\n+    ])\n+    func mapsVisionCoordinatesToTheDisplayedImage(\n+        _ sample: (x: Double, y: Double, left: Double, top: Double, position: String)\n+    ) throws {\n+        let line = try source(\"みそ\", x: sample.x, y: sample.y)\n+        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n+        let choice = try #require(review.candidates.first)\n+\n+        let frame = choice.frame(in: CGSize(width: 200, height: 80))\n+        #expect(frame == CGRect(x: sample.left, y: sample.top, width: 50, height: 10))\n+        #expect(choice.position == sample.position)\n+    }\n+\n+    private func source(_ text: String, x: CGFloat = 0.125, y: CGFloat) throws -> RecognizedTextLine {\n+        let box = CGRect(x: x, y: y, width: 0.25, height: 0.125)\n+        return try #require(RecognizedTextLine(text: text, boundingBox: box))\n+    }\n+}",
           "patchLines": 69,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "87430c56d7b68a2276e7c94de5deda7259880aa5",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-16T14:16:17Z",
+      "subject": "近接した印字を隠さないように選択後は1件だけ枠を描く",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 9,
+          "deletions": 2,
+          "patch": "@@ -73,6 +73,14 @@ struct OCRCandidateReview {\n     func selection(for id: UUID?) -> Candidate? {\n         candidates.first { $0.id == id }\n     }\n+\n+    // 近接する行の枠が選択中の印字を覆わないよう、選択後はその行だけを囲む。\n+    func outlinedCandidates(selectedID: UUID?) -> [Candidate] {\n+        guard let selected = selection(for: selectedID) else {\n+            return candidates\n+        }\n+        return [selected]\n+    }\n }\n \n @MainActor\n@@ -130,7 +138,7 @@ struct OCRCandidateView: View {\n             .scaledToFit()\n             .overlay {\n                 GeometryReader { proxy in\n-                    ForEach(review.candidates, id: \\.id) { candidate in\n+                    ForEach(review.outlinedCandidates(selectedID: selectedID), id: \\.id) { candidate in\n                         let rect = candidate.frame(in: proxy.size)\n                         let selected = candidate.id == selectedID\n                         let lineWidth: CGFloat = selected ? 5 : 3\n@@ -142,7 +150,6 @@ struct OCRCandidateView: View {\n                             // 線の内側が印字の端に接するよう、中心を保ったまま各辺を線幅の半分だけ広げる。\n                             .frame(width: rect.width + lineWidth, height: rect.height + lineWidth)\n                             .position(x: rect.midX, y: rect.midY)\n-                            .zIndex(selected ? 1 : 0)\n                     }\n                 }\n             }",
+          "patchLines": 32,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 17,
+          "deletions": 2,
+          "patch": "@@ -32,6 +32,19 @@ struct OCRCandidateViewTests {\n         #expect(selected.confirmation == nil)\n     }\n \n+    @Test func outlinesOnlyTheSelectedLineWhenPrintsAreClose() throws {\n+        // 画像高が200ptなら上の行は76〜80pt、下の行は81〜85ptで、間隔は1pt。\n+        let upper = try source(\"しょうゆ\", y: 0.6, height: 0.02)\n+        let lower = try source(\"うすくち\", y: 0.575, height: 0.02)\n+        let review = OCRCandidateReview(image: UIImage(), productNames: [upper, lower])\n+        let first = try #require(review.candidates.first)\n+        let last = try #require(review.candidates.last)\n+\n+        #expect(review.outlinedCandidates(selectedID: nil).map(\\.source) == [upper, lower])\n+        #expect(review.outlinedCandidates(selectedID: first.id).map(\\.source) == [upper])\n+        #expect(review.outlinedCandidates(selectedID: last.id).map(\\.source) == [lower])\n+    }\n+\n     @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {\n         let line = try source(\"ごま油\", y: 0.125)\n         let original = OCRCandidateReview(image: UIImage(), productNames: [line])\n@@ -61,8 +74,10 @@ struct OCRCandidateViewTests {\n         #expect(choice.position == sample.position)\n     }\n \n-    private func source(_ text: String, x: CGFloat = 0.125, y: CGFloat) throws -> RecognizedTextLine {\n-        let box = CGRect(x: x, y: y, width: 0.25, height: 0.125)\n+    private func source(\n+        _ text: String, x: CGFloat = 0.125, y: CGFloat, height: CGFloat = 0.125\n+    ) throws -> RecognizedTextLine {\n+        let box = CGRect(x: x, y: y, width: 0.25, height: height)\n         return try #require(RecognizedTextLine(text: text, boundingBox: box))\n     }\n }",
+          "patchLines": 33,
           "truncated": false
         }
       ]

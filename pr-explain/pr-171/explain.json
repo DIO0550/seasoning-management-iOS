@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 171,
-  "sha": "7790efc264df40d870942c5dccfd18cba3fe282b",
+  "sha": "87430c56d7b68a2276e7c94de5deda7259880aa5",
   "issue": 53,
   "overview": {
     "title": "元画像と読み取り候補を見比べて1件を選ぶ",
@@ -13,7 +13,7 @@
     ],
     "after": [
       {
-        "text": "候補を選ぶと、元画像の該当箇所を黄色い枠で示します。"
+        "text": "選ぶ前は全件、選んだ後はその行だけを囲みます。候補一覧から別の行に切り替えられます。"
       },
       {
         "text": "要確認の行では確定できません。再撮影、別の写真、手入力、キャンセルを選べます。"
@@ -154,6 +154,43 @@
           "text": "線の内側が文字に重ならないように、枠の大きさを線幅分だけ増やします。"
         }
       ]
+    },
+    {
+      "sha": "87430c56d7b68a2276e7c94de5deda7259880aa5",
+      "phase": "revise",
+      "role": "隣の枠が選択中の文字を覆う問題を修正",
+      "why": "1ポイントの行間に3ポイントの枠を描くと2ポイントはみ出します。選択枠の内側は透明なので、前面に出しても隣の枠が透けます。選択後はほかの枠を描かないようにしました。",
+      "before": [
+        {
+          "text": "隣の行の枠が、選択中の文字の一部に重なることがありました。"
+        }
+      ],
+      "after": [
+        {
+          "text": "選ぶ前は全件、選んだ後はその行だけを囲みます。候補一覧から別の行に切り替えられます。"
+        }
+      ],
+      "flows": [
+        "name",
+        "expiry"
+      ],
+      "review": [
+        "上の行と下の行を切り替えても、選んだ行だけを囲むか。"
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "start": 77,
+          "end": 83,
+          "text": "画像に描く枠だけを絞ります。元の候補一覧は保持します。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+          "start": 43,
+          "end": 45,
+          "text": "未選択、上の行、下の行で枠を付ける対象を照合します。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -217,6 +254,32 @@
       ]
     },
     {
+      "id": "close",
+      "suite": "review",
+      "name": "outlinesOnlyTheSelectedLineWhenPrintsAreClose",
+      "techniques": [
+        "state",
+        "regression"
+      ],
+      "why": "隣の枠で印字が隠れる問題の再発を防ぐ",
+      "given": "高さ200ポイントの画像で2行の印字の間に1ポイントだけ隙間がある",
+      "when": "未選択、上の行を選択、下の行を選択したときの描画対象を調べる",
+      "then": "最初だけ両方が対象になり、選択後は上の行だけ、次は下の行だけになる",
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift"
+      ],
+      "covers": [
+        "source"
+      ],
+      "commit": "87430c56d7b68a2276e7c94de5deda7259880aa5",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
+        "start": 35,
+        "end": 46,
+        "text": "    @Test func outlinesOnlyTheSelectedLineWhenPrintsAreClose() throws {\n        // 画像高が200ptなら上の行は76〜80pt、下の行は81〜85ptで、間隔は1pt。\n        let upper = try source(\"しょうゆ\", y: 0.6, height: 0.02)\n        let lower = try source(\"うすくち\", y: 0.575, height: 0.02)\n        let review = OCRCandidateReview(image: UIImage(), productNames: [upper, lower])\n        let first = try #require(review.candidates.first)\n        let last = try #require(review.candidates.last)\n\n        #expect(review.outlinedCandidates(selectedID: nil).map(\\.source) == [upper, lower])\n        #expect(review.outlinedCandidates(selectedID: first.id).map(\\.source) == [upper])\n        #expect(review.outlinedCandidates(selectedID: last.id).map(\\.source) == [lower])\n    }"
+      }
+    },
+    {
       "id": "old",
       "name": "newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition",
       "why": "前の選択が別の写真に残るのを防ぐ",
@@ -233,8 +296,8 @@
       "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
       "excerpt": {
         "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
-        "start": 35,
-        "end": 44,
+        "start": 48,
+        "end": 57,
         "text": "    @Test func newImageCannotInheritASelectionEvenWithIdenticalTextAndPosition() throws {\n        let line = try source(\"ごま油\", y: 0.125)\n        let original = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let oldID = try #require(original.candidates.first?.id)\n\n        let next = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let empty = OCRCandidateReview(image: UIImage(), productNames: [])\n        #expect(next.selection(for: oldID) == nil)\n        #expect(empty.selection(for: oldID) == nil)\n    }"
       },
       "suite": "review",
@@ -259,8 +322,8 @@
       "commit": "7790efc264df40d870942c5dccfd18cba3fe282b",
       "excerpt": {
         "path": "src/SeasoningManager/SeasoningManagerTests/OCRCandidateViewTests.swift",
-        "start": 46,
-        "end": 62,
+        "start": 59,
+        "end": 75,
         "text": "    @Test(arguments: [\n        (0.125, 0.75, 25.0, 10.0, \"上段・左\"),\n        (0.75, 0.75, 150.0, 10.0, \"上段・右\"),\n        (0.375, 0.5, 75.0, 30.0, \"中段・中央\"),\n        (0.75, 0.125, 150.0, 60.0, \"下段・右\"),\n    ])\n    func mapsVisionCoordinatesToTheDisplayedImage(\n        _ sample: (x: Double, y: Double, left: Double, top: Double, position: String)\n    ) throws {\n        let line = try source(\"みそ\", x: sample.x, y: sample.y)\n        let review = OCRCandidateReview(image: UIImage(), productNames: [line])\n        let choice = try #require(review.candidates.first)\n\n        let frame = choice.frame(in: CGSize(width: 200, height: 80))\n        #expect(frame == CGRect(x: sample.left, y: sample.top, width: 50, height: 10))\n        #expect(choice.position == sample.position)\n    }"
       },
       "suite": "review",
@@ -333,7 +396,7 @@
       ],
       "after": [
         {
-          "text": "候補を選ぶと、元画像の該当箇所を黄色い枠で示します。"
+          "text": "選ぶ前は全件、選んだ後はその行だけを囲みます。候補一覧から別の行に切り替えられます。"
         },
         {
           "text": "要確認の行では確定できません。再撮影、別の写真、手入力、キャンセルを選べます。"
@@ -341,6 +404,22 @@
       ]
     },
     "added": [
+      {
+        "label": "印字が密集しているとき",
+        "before": [
+          {
+            "text": "隣の行の枠が、選択中の文字の一部に重なることがありました。"
+          }
+        ],
+        "after": [
+          {
+            "text": "選ぶ前は全件、選んだ後はその行だけを囲みます。候補一覧から別の行に切り替えられます。"
+          }
+        ],
+        "tests": [
+          "close"
+        ]
+      },
       {
         "label": "製造日と賞味期限が同じ日",
         "before": [],
@@ -402,8 +481,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
-            "start": 78,
-            "end": 91,
+            "start": 86,
+            "end": 99,
             "text": "@MainActor\nstruct OCRCandidateView: View {\n    private let review: OCRCandidateReview\n    private let onAction: @MainActor (OCRCandidateReview.Action) -> Void\n\n    @State private var selectedID: UUID?\n\n    init(review: OCRCandidateReview, onAction: @escaping @MainActor (OCRCandidateReview.Action) -> Void) {\n        self.review = review\n        self.onAction = onAction\n    }\n\n    var body: some View {\n        let selected = review.selection(for: selectedID)"
           }
         },
@@ -420,12 +499,12 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
           "lineRange": {
-            "start": 78,
-            "end": 91
+            "start": 86,
+            "end": 99
           },
           "text": "@State と Optional",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ]
@@ -468,7 +547,7 @@
           },
           "text": "列挙型と関連値",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ]
@@ -511,7 +590,7 @@
           },
           "text": "同じ日付を見分ける",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ],
@@ -559,7 +638,7 @@
           },
           "text": "左下を基準にした位置を画面に合わせる",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ],
@@ -583,8 +662,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
-            "start": 98,
-            "end": 120,
+            "start": 106,
+            "end": 128,
             "text": "                Form {\n                    Section(\"読み取った候補\") {\n                        if review.candidates.isEmpty {\n                            Text(\"候補がありません。別の画像を使うか、手入力してください。\")\n                        }\n                        ForEach(review.candidates, id: \\.id) { candidate in\n                            row(candidate, selected: candidate.id == selectedID)\n                        }\n                    }\n\n                    Button(\"選んだ候補を確定\") {\n                        if let confirmation = selected?.confirmation {\n                            onAction(confirmation)\n                        }\n                    }\n                    .disabled(selected?.confirmation == nil)\n\n                    Section {\n                        Button(\"再撮影する\") { onAction(.retake) }\n                        Button(\"別の写真を選ぶ\") { onAction(.choosePhoto) }\n                        Button(\"手入力に戻る\") { onAction(.manualInput) }\n                        Button(\"キャンセル\", role: .cancel) { onAction(.cancel) }\n                    }"
           }
         },
@@ -601,12 +680,12 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
           "lineRange": {
-            "start": 98,
-            "end": 120
+            "start": 106,
+            "end": 128
           },
           "text": "候補を確定する操作",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ],
@@ -631,8 +710,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
-            "start": 152,
-            "end": 177,
+            "start": 159,
+            "end": 184,
             "text": "    private func row(_ candidate: OCRCandidateReview.Candidate, selected: Bool) -> some View {\n        Button {\n            selectedID = candidate.id\n        } label: {\n            HStack {\n                Image(systemName: selected ? \"checkmark.circle.fill\" : \"circle\")\n                    .accessibilityHidden(true)\n                VStack(alignment: .leading) {\n                    Text(\"候補 \\(candidate.number)　\\(candidate.position)\")\n                        .font(.subheadline)\n                    if !candidate.labels.isEmpty {\n                        Text(candidate.labels)\n                            .font(.caption)\n                    }\n                    Text(candidate.source.text)\n                        .foregroundStyle(.primary)\n                    if candidate.confirmation == nil {\n                        Text(\"要確認。印字を確認して手入力してください。\")\n                    }\n                }\n            }\n            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)\n            .contentShape(Rectangle())\n        }\n        .accessibilityAddTraits(selected ? .isSelected : [])\n        .accessibilityHint(\"画像上の位置を強調します。\")"
           }
         },
@@ -649,12 +728,12 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
           "lineRange": {
-            "start": 152,
-            "end": 177
+            "start": 159,
+            "end": 184
           },
           "text": "音声で選択と確定を聞き分ける",
           "shas": [
-            "7790efc264df40d870942c5dccfd18cba3fe282b"
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
           ]
         }
       ],
@@ -662,6 +741,62 @@
       "tests": [
         "geo",
         "voiceCheck"
+      ]
+    },
+    {
+      "id": "near",
+      "kind": "codebase",
+      "category": "読み取り結果の確認",
+      "label": "隣の印字と枠が重なるとき",
+      "gist": "選択した行にだけ枠を残し、一覧はそのままにします。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "例えば上の行が高さ76〜80、下の行が81〜85にあると、下の枠の上辺は78〜81に描かれます。上の文字の下半分に線がかかる位置です。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 73,
+            "end": 83,
+            "text": "    func selection(for id: UUID?) -> Candidate? {\n        candidates.first { $0.id == id }\n    }\n\n    // 近接する行の枠が選択中の印字を覆わないよう、選択後はその行だけを囲む。\n    func outlinedCandidates(selectedID: UUID?) -> [Candidate] {\n        guard let selected = selection(for: selectedID) else {\n            return candidates\n        }\n        return [selected]\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "選択中の識別子が見つかれば、その行だけの配列を返します。まだ選んでいないときは全候補の位置を表示します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+            "start": 135,
+            "end": 153,
+            "text": "    private var originalImage: some View {\n        Image(uiImage: review.image)\n            .resizable()\n            .scaledToFit()\n            .overlay {\n                GeometryReader { proxy in\n                    ForEach(review.outlinedCandidates(selectedID: selectedID), id: \\.id) { candidate in\n                        let rect = candidate.frame(in: proxy.size)\n                        let selected = candidate.id == selectedID\n                        let lineWidth: CGFloat = selected ? 5 : 3\n                        Rectangle()\n                            .stroke(.black, lineWidth: lineWidth)\n                            .overlay {\n                                Rectangle().stroke(selected ? Color.yellow : Color.white, lineWidth: lineWidth - 2)\n                            }\n                            // 線の内側が印字の端に接するよう、中心を保ったまま各辺を線幅の半分だけ広げる。\n                            .frame(width: rect.width + lineWidth, height: rect.height + lineWidth)\n                            .position(x: rect.midX, y: rect.midY)\n                    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "一覧の各候補を残したまま画像に描く対象を切り替えます。枠は印字の外側へ広げ、中心は動かしません。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRCandidateView.swift",
+          "lineRange": {
+            "start": 77,
+            "end": 83
+          },
+          "text": "枠を残す候補の決め方",
+          "shas": [
+            "87430c56d7b68a2276e7c94de5deda7259880aa5"
+          ]
+        }
+      ],
+      "status": "changed",
+      "tests": [
+        "close"
       ]
     }
   ]
