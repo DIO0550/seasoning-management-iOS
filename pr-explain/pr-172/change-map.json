@@ -4,7 +4,7 @@
   "headBranch": "codex/issue-59-ocr-scan",
   "baseBranch": "master",
   "mergeBase": "62083fcd968a731efc0cb1056979b8195f246706",
-  "head": "635ce7eea1d885897723453762fc5ddcd492c614",
+  "head": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
   "groups": [
     {
       "label": "単体テスト",
@@ -13,7 +13,7 @@
           "path": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 154,
+          "additions": 196,
           "deletions": 0,
           "changed": true,
           "target": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift"
@@ -27,7 +27,7 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "status": "A",
           "oldPath": null,
-          "additions": 168,
+          "additions": 199,
           "deletions": 0,
           "changed": true,
           "target": null
@@ -52,6 +52,10 @@
       },
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
+        "name": "cancelledExtractionDoesNotReplaceTheNextReview"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
         "name": "dismissedRecognitionTaskCannotShowItsResult"
       },
       {
@@ -61,6 +65,10 @@
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
         "name": "expirationUsesRequestedTimeZoneAndRejectsUncertainDates"
+      },
+      {
+        "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
+        "name": "manualInputDuringExtractionPreventsLateReview"
       },
       {
         "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
@@ -113,6 +121,36 @@
           "deletions": 0,
           "patch": "@@ -0,0 +1,154 @@\n+import CoreGraphics\n+import Foundation\n+import Testing\n+import UIKit\n+\n+@testable import SeasoningManager\n+\n+@MainActor\n+struct OCRScanViewTests {\n+    @Test func productNameRequiresConfirmationAndReturnsOriginalTextOnlyOnce() async throws {\n+        let first = try line(\" しょうゆ \")\n+        let duplicate = try line(\"しょうゆ\")\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .productName) { outcomes.append($0) }\n+        let image = UIImage()\n+        flow.selectImage(image)\n+        await flow.recognize { input in\n+            #expect(input === image)\n+            return .success([first, duplicate])\n+        }\n+\n+        let review = try #require(reviewing(flow))\n+        #expect(review.image === image)\n+        #expect(review.candidates.map(\\.source) == [first])\n+        flow.handle(.productName(duplicate))\n+        #expect(outcomes.isEmpty)\n+\n+        let confirmation = try #require(review.candidates.first?.confirmation)\n+        flow.handle(confirmation)\n+        flow.handle(confirmation)\n+        flow.handle(.cancel)\n+        #expect(outcomes == [.productName(\" しょうゆ \")])\n+    }\n+\n+    @Test func expirationUsesRequestedTimeZoneAndRejectsUncertainDates() async throws {\n+        let timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))\n+        let bestBefore = try line(\"賞味期限 1970.01.01\")\n+        let ambiguous = try line(\"賞味期限 26.09.28\")\n+        let date = Date(timeIntervalSince1970: -9 * 3600)\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .expiration(timeZone: timeZone)) { outcomes.append($0) }\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in .success([ambiguous, bestBefore]) }\n+\n+        let review = try #require(reviewing(flow))\n+        #expect(review.candidates.map(\\.source) == [bestBefore, ambiguous])\n+        #expect(review.candidates.last?.confirmation == nil)\n+        flow.handle(.expiration(date, source: ambiguous))\n+        #expect(outcomes.isEmpty)\n+\n+        let confirmation = try #require(review.candidates.first?.confirmation)\n+        flow.handle(confirmation)\n+        #expect(outcomes == [.expiration(date)])\n+    }\n+\n+    @Test func emptyReviewAllowsAnotherPhotoWithoutFinishing() async throws {\n+        let name = try line(\"ごま油\")\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .productName) { outcomes.append($0) }\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in .success([]) }\n+        let empty = try #require(reviewing(flow))\n+        #expect(empty.candidates.isEmpty)\n+\n+        flow.handle(.choosePhoto)\n+        guard case .source(.photoLibrary) = flow.phase else {\n+            Issue.record(\"別の写真を選ぶ操作で写真選択へ戻らなかった\")\n+            return\n+        }\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in .success([name]) }\n+        let next = try #require(reviewing(flow))\n+        #expect(next.candidates.map(\\.source) == [name])\n+        #expect(outcomes.isEmpty)\n+        flow.handle(.manualInput)\n+        #expect(outcomes == [.manualInput])\n+    }\n+\n+    @Test(arguments: [\n+        RecognitionFailure.invalidImage, .imageTooLarge, .analysis(NSError(domain: \"OCR\", code: 1)), .cancelled,\n+    ])\n+    func recognitionFailureAllowsRetakingWithoutFinishing(_ failure: RecognitionFailure) async throws {\n+        let name = try line(\"みりん\")\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .productName) { outcomes.append($0) }\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in .failure(failure) }\n+        guard case .failed = flow.phase else {\n+            Issue.record(\"認識失敗を再試行できる状態にしなかった\")\n+            return\n+        }\n+        flow.handle(.retake)\n+        guard case .source(.camera) = flow.phase else {\n+            Issue.record(\"再撮影の操作でカメラへ戻らなかった\")\n+            return\n+        }\n+\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in .success([name]) }\n+        let next = try #require(reviewing(flow))\n+        #expect(outcomes.isEmpty)\n+        flow.handle(try #require(next.candidates.first?.confirmation))\n+        #expect(outcomes == [.productName(\"みりん\")])\n+    }\n+\n+    @Test(arguments: [Result<[RecognizedTextLine], RecognitionFailure>.success([]), .failure(.cancelled)])\n+    func cancellationRejectsLateRecognition(_ result: Result<[RecognizedTextLine], RecognitionFailure>) async {\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .productName) { outcomes.append($0) }\n+        flow.selectImage(UIImage())\n+        await flow.recognize { _ in\n+            flow.handle(.cancel)\n+            return result\n+        }\n+\n+        guard case .finished = flow.phase else {\n+            Issue.record(\"キャンセル後に認識結果で画面が変わった\")\n+            return\n+        }\n+        #expect(outcomes == [.cancelled])\n+    }\n+\n+    @Test(arguments: [Result<[RecognizedTextLine], RecognitionFailure>.success([]), .failure(.cancelled)])\n+    func dismissedRecognitionTaskCannotShowItsResult(\n+        _ result: Result<[RecognizedTextLine], RecognitionFailure>\n+    ) async throws {\n+        let flow = OCRScanFlow(target: .productName) { _ in Issue.record(\"画面離脱で値を通知した\") }\n+        flow.selectImage(UIImage())\n+        let task = Task {\n+            await flow.recognize { _ in\n+                withUnsafeCurrentTask { $0?.cancel() }\n+                return result\n+            }\n+        }\n+        await task.value\n+        #expect(task.isCancelled)\n+\n+        let name = try line(\"ぽん酢\")\n+        await flow.recognize { _ in .success([name]) }\n+        let next = try #require(reviewing(flow))\n+        #expect(next.candidates.map(\\.source) == [name])\n+    }\n+\n+    private func line(_ text: String) throws -> RecognizedTextLine {\n+        try #require(RecognizedTextLine(text: text, boundingBox: .zero))\n+    }\n+\n+    private func reviewing(_ flow: OCRScanFlow) -> OCRCandidateReview? {\n+        guard case .review(let review) = flow.phase else {\n+            return nil\n+        }\n+        return review\n+    }\n+}",
           "patchLines": 155,
+          "truncated": false
+        }
+      ]
+    },
+    {
+      "sha": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
+      "merge": false,
+      "author": "DIO0550",
+      "date": "2026-12-29T16:03:37+09:00",
+      "subject": "候補抽出を MainActor から分離し、抽出後も取消と対象画像を確認する",
+      "body": "",
+      "files": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 38,
+          "deletions": 7,
+          "patch": "@@ -6,16 +6,31 @@ import UIKit\n @MainActor\n @Observable\n final class OCRScanFlow {\n-    enum Target {\n+    nonisolated enum Target: Sendable {\n         case productName\n         case expiration(timeZone: TimeZone)\n \n-        func review(image: UIImage, lines: [RecognizedTextLine]) -> OCRCandidateReview {\n+        @concurrent\n+        func extract(from lines: [RecognizedTextLine]) async -> Candidates {\n             switch self {\n             case .productName:\n-                return OCRCandidateReview(image: image, productNames: ProductNameCandidates.extract(from: lines))\n+                return .productNames(ProductNameCandidates.extract(from: lines))\n             case .expiration(let timeZone):\n-                let dates = ExpirationCandidates.extract(from: lines, timeZone: timeZone)\n+                return .expirations(ExpirationCandidates.extract(from: lines, timeZone: timeZone))\n+            }\n+        }\n+    }\n+\n+    nonisolated enum Candidates: Sendable {\n+        case productNames([RecognizedTextLine])\n+        case expirations([ExpirationCandidate])\n+\n+        @MainActor\n+        func review(image: UIImage) -> OCRCandidateReview {\n+            switch self {\n+            case .productNames(let names):\n+                return OCRCandidateReview(image: image, productNames: names)\n+            case .expirations(let dates):\n                 return OCRCandidateReview(image: image, expirations: dates)\n             }\n         }\n@@ -52,24 +67,40 @@ final class OCRScanFlow {\n         phase = .recognizing(image)\n     }\n \n-    func recognize(using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>) async {\n+    func recognize(\n+        extract: @MainActor (Target, [RecognizedTextLine]) async -> Candidates = { target, lines in\n+            await target.extract(from: lines)\n+        },\n+        using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>\n+    ) async {\n         guard case .recognizing(let image) = phase, !Task.isCancelled else {\n             return\n         }\n \n         let result = await read(image)\n-        guard !Task.isCancelled, case .recognizing(let current) = phase, current === image else {\n+        guard isCurrent(image) else {\n             return\n         }\n \n         switch result {\n         case .success(let lines):\n-            phase = .review(target.review(image: image, lines: lines))\n+            let candidates = await extract(target, lines)\n+            guard isCurrent(image) else {\n+                return\n+            }\n+            phase = .review(candidates.review(image: image))\n         case .failure(let failure):\n             phase = .failed(failure)\n         }\n     }\n \n+    private func isCurrent(_ image: UIImage) -> Bool {\n+        guard case .recognizing(let current) = phase else {\n+            return false\n+        }\n+        return !Task.isCancelled && current === image\n+    }\n+\n     func handle(_ action: OCRCandidateReview.Action) {\n         switch action {\n         case .productName(let line):",
+          "patchLines": 80,
+          "truncated": false
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
+          "status": "M",
+          "oldPath": null,
+          "additions": 42,
+          "deletions": 0,
+          "patch": "@@ -141,6 +141,48 @@ struct OCRScanViewTests {\n         #expect(next.candidates.map(\\.source) == [name])\n     }\n \n+    @Test func manualInputDuringExtractionPreventsLateReview() async throws {\n+        let date = try line(\"賞味期限 2026.09.28\")\n+        var outcomes: [OCRScanFlow.Outcome] = []\n+        let flow = OCRScanFlow(target: .expiration(timeZone: .gmt)) { outcomes.append($0) }\n+        flow.selectImage(UIImage())\n+        await flow.recognize(\n+            extract: { target, lines in\n+                flow.handle(.manualInput)\n+                return await target.extract(from: lines)\n+            },\n+            using: { _ in .success([date]) }\n+        )\n+\n+        guard case .finished = flow.phase else {\n+            Issue.record(\"手入力へ戻った後に候補確認が開いた\")\n+            return\n+        }\n+        #expect(outcomes == [.manualInput])\n+    }\n+\n+    @Test func cancelledExtractionDoesNotReplaceTheNextReview() async throws {\n+        let previous = try line(\"みそ\")\n+        let flow = OCRScanFlow(target: .productName) { _ in Issue.record(\"画面離脱で値を通知した\") }\n+        flow.selectImage(UIImage())\n+        let task = Task {\n+            await flow.recognize(\n+                extract: { target, lines in\n+                    withUnsafeCurrentTask { $0?.cancel() }\n+                    return await target.extract(from: lines)\n+                },\n+                using: { _ in .success([previous]) }\n+            )\n+        }\n+        await task.value\n+        #expect(task.isCancelled)\n+\n+        let name = try line(\"みりん\")\n+        await flow.recognize { _ in .success([name]) }\n+        let next = try #require(reviewing(flow))\n+        #expect(next.candidates.map(\\.source) == [name])\n+    }\n+\n     private func line(_ text: String) throws -> RecognizedTextLine {\n         try #require(RecognizedTextLine(text: text, boundingBox: .zero))\n     }",
+          "patchLines": 49,
           "truncated": false
         }
       ]

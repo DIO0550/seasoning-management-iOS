@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 172,
-  "sha": "635ce7eea1d885897723453762fc5ddcd492c614",
+  "sha": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
   "issue": 59,
   "overview": {
     "title": "写真から候補を選ぶまで",
@@ -256,6 +256,44 @@
           "text": "認識を待つ間にも操作はできます。結果を反映する直前に、まだ同じ写真の認識を待っているか確認します。"
         }
       ]
+    },
+    {
+      "sha": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
+      "phase": "revise",
+      "role": "候補探しの途中でも手入力に戻れるようにする",
+      "why": "多数の印字を照合する間に画面操作が待たされるというレビュー指摘があったためです。",
+      "flows": [
+        "name",
+        "date"
+      ],
+      "review": [
+        "候補の抽出に元画像が渡らないか。",
+        "抽出後にも取り消しや画像の変更を確認しているか。"
+      ],
+      "before": [
+        {
+          "text": "認識後、画面更新と同じ場所で候補を抽出していました。"
+        }
+      ],
+      "after": [
+        {
+          "text": "名前も期限も画面更新から分けて探し、結果を使ってよいかを再確認します。"
+        }
+      ],
+      "notes": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+          "start": 13,
+          "end": 19,
+          "text": "絞り込みに使うのは文字、位置、読み取りの目的とタイムゾーンです。"
+        },
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+          "start": 87,
+          "end": 91,
+          "text": "待っている間に手入力に戻った場合は、確認画面に進みません。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -433,6 +471,58 @@
         "src/SeasoningManager/SeasoningManager/Features/OCR/ScanSourceView.swift"
       ],
       "todo": true
+    },
+    {
+      "id": "leave",
+      "suite": "flow",
+      "name": "manualInputDuringExtractionPreventsLateReview",
+      "why": "候補を探す間に手入力へ戻った人の操作を守ります。",
+      "given": "賞味期限の行を認識した",
+      "when": "抽出の途中で手入力に戻り、日付候補が後から返る",
+      "then": "終了したまま手入力の通知が一度届く",
+      "techniques": [
+        "regression",
+        "state"
+      ],
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift"
+      ],
+      "covers": [
+        "dates"
+      ],
+      "commit": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
+        "start": 144,
+        "end": 162,
+        "text": "    @Test func manualInputDuringExtractionPreventsLateReview() async throws {\n        let date = try line(\"賞味期限 2026.09.28\")\n        var outcomes: [OCRScanFlow.Outcome] = []\n        let flow = OCRScanFlow(target: .expiration(timeZone: .gmt)) { outcomes.append($0) }\n        flow.selectImage(UIImage())\n        await flow.recognize(\n            extract: { target, lines in\n                flow.handle(.manualInput)\n                return await target.extract(from: lines)\n            },\n            using: { _ in .success([date]) }\n        )\n\n        guard case .finished = flow.phase else {\n            Issue.record(\"手入力へ戻った後に候補確認が開いた\")\n            return\n        }\n        #expect(outcomes == [.manualInput])\n    }"
+      }
+    },
+    {
+      "id": "stop",
+      "suite": "flow",
+      "name": "cancelledExtractionDoesNotReplaceTheNextReview",
+      "why": "古い抽出結果が次の確認画面を上書きすることを防ぎます。",
+      "given": "みそを認識した",
+      "when": "抽出の途中でタスクを取り消し、改めてみりんを読み取る",
+      "then": "次の確認画面にみりんだけが現れる",
+      "techniques": [
+        "regression",
+        "state"
+      ],
+      "targets": [
+        "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift"
+      ],
+      "covers": [
+        "names"
+      ],
+      "commit": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
+      "excerpt": {
+        "path": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift",
+        "start": 164,
+        "end": 184,
+        "text": "    @Test func cancelledExtractionDoesNotReplaceTheNextReview() async throws {\n        let previous = try line(\"みそ\")\n        let flow = OCRScanFlow(target: .productName) { _ in Issue.record(\"画面離脱で値を通知した\") }\n        flow.selectImage(UIImage())\n        let task = Task {\n            await flow.recognize(\n                extract: { target, lines in\n                    withUnsafeCurrentTask { $0?.cancel() }\n                    return await target.extract(from: lines)\n                },\n                using: { _ in .success([previous]) }\n            )\n        }\n        await task.value\n        #expect(task.isCancelled)\n\n        let name = try line(\"みりん\")\n        await flow.recognize { _ in .success([name]) }\n        let next = try #require(reviewing(flow))\n        #expect(next.candidates.map(\\.source) == [name])\n    }"
+      }
     }
   ],
   "impact": {
@@ -509,6 +599,23 @@
           "late",
           "task"
         ]
+      },
+      {
+        "label": "候補を探している間に手入力へ戻ったとき",
+        "before": [
+          {
+            "text": "印字の多い写真では、候補を探す処理が終わるまで画面操作を待たされる可能性がありました。"
+          }
+        ],
+        "after": [
+          {
+            "text": "候補を探している間も手入力へ戻れます。あとで候補が見つかっても、確認画面は開きません。"
+          }
+        ],
+        "tests": [
+          "leave",
+          "stop"
+        ]
       }
     ],
     "kept": [
@@ -534,8 +641,8 @@
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
             "start": 6,
-            "end": 45,
-            "text": "@MainActor\n@Observable\nfinal class OCRScanFlow {\n    enum Target {\n        case productName\n        case expiration(timeZone: TimeZone)\n\n        func review(image: UIImage, lines: [RecognizedTextLine]) -> OCRCandidateReview {\n            switch self {\n            case .productName:\n                return OCRCandidateReview(image: image, productNames: ProductNameCandidates.extract(from: lines))\n            case .expiration(let timeZone):\n                let dates = ExpirationCandidates.extract(from: lines, timeZone: timeZone)\n                return OCRCandidateReview(image: image, expirations: dates)\n            }\n        }\n    }\n\n    enum Outcome: Equatable {\n        case productName(String)\n        case expiration(Date)\n        case manualInput\n        case cancelled\n    }\n\n    enum Phase {\n        case source(ScanSourceView.Source?)\n        case recognizing(UIImage)\n        case review(OCRCandidateReview)\n        case failed(RecognitionFailure)\n        case finished\n    }\n\n    private(set) var phase = Phase.source(nil)\n    private let target: Target\n    private let onFinish: @MainActor (Outcome) -> Void\n\n    init(target: Target, onFinish: @escaping @MainActor (Outcome) -> Void) {\n        self.target = target\n        self.onFinish = onFinish"
+            "end": 60,
+            "text": "@MainActor\n@Observable\nfinal class OCRScanFlow {\n    nonisolated enum Target: Sendable {\n        case productName\n        case expiration(timeZone: TimeZone)\n\n        @concurrent\n        func extract(from lines: [RecognizedTextLine]) async -> Candidates {\n            switch self {\n            case .productName:\n                return .productNames(ProductNameCandidates.extract(from: lines))\n            case .expiration(let timeZone):\n                return .expirations(ExpirationCandidates.extract(from: lines, timeZone: timeZone))\n            }\n        }\n    }\n\n    nonisolated enum Candidates: Sendable {\n        case productNames([RecognizedTextLine])\n        case expirations([ExpirationCandidate])\n\n        @MainActor\n        func review(image: UIImage) -> OCRCandidateReview {\n            switch self {\n            case .productNames(let names):\n                return OCRCandidateReview(image: image, productNames: names)\n            case .expirations(let dates):\n                return OCRCandidateReview(image: image, expirations: dates)\n            }\n        }\n    }\n\n    enum Outcome: Equatable {\n        case productName(String)\n        case expiration(Date)\n        case manualInput\n        case cancelled\n    }\n\n    enum Phase {\n        case source(ScanSourceView.Source?)\n        case recognizing(UIImage)\n        case review(OCRCandidateReview)\n        case failed(RecognitionFailure)\n        case finished\n    }\n\n    private(set) var phase = Phase.source(nil)\n    private let target: Target\n    private let onFinish: @MainActor (Outcome) -> Void\n\n    init(target: Target, onFinish: @escaping @MainActor (Outcome) -> Void) {\n        self.target = target\n        self.onFinish = onFinish"
           }
         },
         {
@@ -548,11 +655,11 @@
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "lineRange": {
             "start": 6,
-            "end": 45
+            "end": 60
           },
           "text": "画面に関わる値をどこで書き換えるか、変更をどう表示に伝えるかを分けて考えます。",
           "shas": [
-            "635ce7eea1d885897723453762fc5ddcd492c614"
+            "cc0ad331b7a8475dfee9de977e4db4e4c6055502"
           ]
         }
       ]
@@ -572,8 +679,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
-            "start": 115,
-            "end": 142,
+            "start": 146,
+            "end": 173,
             "text": "@MainActor\nstruct OCRScanView: View {\n    @State private var flow: OCRScanFlow\n\n    init(target: OCRScanFlow.Target, onFinish: @escaping @MainActor (OCRScanFlow.Outcome) -> Void) {\n        _flow = State(initialValue: OCRScanFlow(target: target, onFinish: onFinish))\n    }\n\n    var body: some View {\n        switch flow.phase {\n        case .source(let source):\n            ScanSourceView(initialSource: source, onImageSelected: flow.selectImage) {\n                flow.handle(.manualInput)\n            }\n        case .recognizing:\n            Form {\n                ProgressView(\"文字を読み取り中\")\n                Button(\"手入力に戻る\") { flow.handle(.manualInput) }\n                Button(\"キャンセル\", role: .cancel) { flow.handle(.cancel) }\n            }\n            .task {\n                await flow.recognize { image in\n                    await VisionTextRecognizer().recognize(image) {}\n                }\n            }\n        case .review(let review):\n            OCRCandidateView(review: review, onAction: flow.handle)\n        case .failed(let failure):"
           }
         },
@@ -586,8 +693,8 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "lineRange": {
-            "start": 115,
-            "end": 142
+            "start": 146,
+            "end": 173
           },
           "text": "写真を選んだ後に画面が更新されても、読み取りを最初からやり直さずに済みます。",
           "shas": [
@@ -611,9 +718,9 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
-            "start": 55,
-            "end": 71,
-            "text": "    func recognize(using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>) async {\n        guard case .recognizing(let image) = phase, !Task.isCancelled else {\n            return\n        }\n\n        let result = await read(image)\n        guard !Task.isCancelled, case .recognizing(let current) = phase, current === image else {\n            return\n        }\n\n        switch result {\n        case .success(let lines):\n            phase = .review(target.review(image: image, lines: lines))\n        case .failure(let failure):\n            phase = .failed(failure)\n        }\n    }"
+            "start": 70,
+            "end": 102,
+            "text": "    func recognize(\n        extract: @MainActor (Target, [RecognizedTextLine]) async -> Candidates = { target, lines in\n            await target.extract(from: lines)\n        },\n        using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>\n    ) async {\n        guard case .recognizing(let image) = phase, !Task.isCancelled else {\n            return\n        }\n\n        let result = await read(image)\n        guard isCurrent(image) else {\n            return\n        }\n\n        switch result {\n        case .success(let lines):\n            let candidates = await extract(target, lines)\n            guard isCurrent(image) else {\n                return\n            }\n            phase = .review(candidates.review(image: image))\n        case .failure(let failure):\n            phase = .failed(failure)\n        }\n    }\n\n    private func isCurrent(_ image: UIImage) -> Bool {\n        guard case .recognizing(let current) = phase else {\n            return false\n        }\n        return !Task.isCancelled && current === image\n    }"
           }
         },
         {
@@ -625,12 +732,12 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "lineRange": {
-            "start": 55,
-            "end": 71
+            "start": 70,
+            "end": 102
           },
           "text": "認識を待っている間にも、利用者は手入力へ戻れます。",
           "shas": [
-            "635ce7eea1d885897723453762fc5ddcd492c614"
+            "cc0ad331b7a8475dfee9de977e4db4e4c6055502"
           ]
         }
       ]
@@ -652,7 +759,7 @@
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
             "start": 9,
             "end": 22,
-            "text": "    enum Target {\n        case productName\n        case expiration(timeZone: TimeZone)\n\n        func review(image: UIImage, lines: [RecognizedTextLine]) -> OCRCandidateReview {\n            switch self {\n            case .productName:\n                return OCRCandidateReview(image: image, productNames: ProductNameCandidates.extract(from: lines))\n            case .expiration(let timeZone):\n                let dates = ExpirationCandidates.extract(from: lines, timeZone: timeZone)\n                return OCRCandidateReview(image: image, expirations: dates)\n            }\n        }\n    }"
+            "text": "    nonisolated enum Target: Sendable {\n        case productName\n        case expiration(timeZone: TimeZone)\n\n        @concurrent\n        func extract(from lines: [RecognizedTextLine]) async -> Candidates {\n            switch self {\n            case .productName:\n                return .productNames(ProductNameCandidates.extract(from: lines))\n            case .expiration(let timeZone):\n                return .expirations(ExpirationCandidates.extract(from: lines, timeZone: timeZone))\n            }\n        }\n    }"
           }
         },
         {
@@ -669,7 +776,7 @@
           },
           "text": "商品名と賞味期限の違いを候補を作る一か所に集めます。",
           "shas": [
-            "635ce7eea1d885897723453762fc5ddcd492c614"
+            "cc0ad331b7a8475dfee9de977e4db4e4c6055502"
           ]
         }
       ],
@@ -694,8 +801,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
-            "start": 140,
-            "end": 166,
+            "start": 171,
+            "end": 197,
             "text": "        case .review(let review):\n            OCRCandidateView(review: review, onAction: flow.handle)\n        case .failed(let failure):\n            Form {\n                Text(message(for: failure))\n                Button(\"再撮影する\") { flow.handle(.retake) }\n                Button(\"別の写真を選ぶ\") { flow.handle(.choosePhoto) }\n                Button(\"手入力に戻る\") { flow.handle(.manualInput) }\n                Button(\"キャンセル\", role: .cancel) { flow.handle(.cancel) }\n            }\n            .navigationTitle(\"読み取りできませんでした\")\n        case .finished:\n            EmptyView()\n        }\n    }\n\n    private func message(for failure: RecognitionFailure) -> String {\n        switch failure {\n        case .invalidImage:\n            return \"画像を開けませんでした。\"\n        case .imageTooLarge:\n            return \"画像が大きすぎます。2,500万画素以下の画像を使ってください。\"\n        case .analysis:\n            return \"文字を読み取れませんでした。文字がはっきり写るように撮影してください。\"\n        case .cancelled:\n            return \"読み取りが中断されました。\"\n        }"
           }
         },
@@ -708,8 +815,8 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "lineRange": {
-            "start": 140,
-            "end": 166
+            "start": 171,
+            "end": 197
           },
           "text": "空の一覧は認識が完了した結果です。解析に失敗した場合は原因を示して次の操作を選べるようにします。",
           "shas": [
@@ -784,8 +891,8 @@
           "kind": "excerpt",
           "excerpt": {
             "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
-            "start": 90,
-            "end": 112,
+            "start": 121,
+            "end": 143,
             "text": "    private func confirm(_ action: OCRCandidateReview.Action, outcome: Outcome) {\n        guard case .review(let review) = phase, review.candidates.contains(where: { $0.confirmation == action }) else {\n            return\n        }\n        finish(outcome)\n    }\n\n    private func retry(_ source: ScanSourceView.Source) {\n        switch phase {\n        case .review, .failed:\n            phase = .source(source)\n        case .source, .recognizing, .finished:\n            break\n        }\n    }\n\n    private func finish(_ outcome: Outcome) {\n        if case .finished = phase {\n            return\n        }\n        phase = .finished\n        onFinish(outcome)\n    }"
           }
         },
@@ -798,8 +905,8 @@
         {
           "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
           "lineRange": {
-            "start": 90,
-            "end": 112
+            "start": 121,
+            "end": 143
           },
           "text": "候補一覧にある確定可能な値かを照合し、完了を記録してから呼び出し元へ通知します。",
           "shas": [
@@ -811,6 +918,89 @@
         "product",
         "expiry",
         "late"
+      ],
+      "status": "added"
+    },
+    {
+      "id": "isolation",
+      "kind": "language",
+      "category": "Swift と画面の仕組み",
+      "label": "画面操作を待たせない `@concurrent`",
+      "gist": "読み取りの対象と認識した行を渡して、候補の抽出を画面更新から切り離します。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "例えば賞味期限が何行も写っていると、日付とその近くにあるラベルを何度も照合します。この間も手入力ボタンを押せるように、候補の抽出をメインアクターの外で行います。どこで実行するかを指定するのが `@concurrent` です。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+            "start": 9,
+            "end": 37,
+            "text": "    nonisolated enum Target: Sendable {\n        case productName\n        case expiration(timeZone: TimeZone)\n\n        @concurrent\n        func extract(from lines: [RecognizedTextLine]) async -> Candidates {\n            switch self {\n            case .productName:\n                return .productNames(ProductNameCandidates.extract(from: lines))\n            case .expiration(let timeZone):\n                return .expirations(ExpirationCandidates.extract(from: lines, timeZone: timeZone))\n            }\n        }\n    }\n\n    nonisolated enum Candidates: Sendable {\n        case productNames([RecognizedTextLine])\n        case expirations([ExpirationCandidate])\n\n        @MainActor\n        func review(image: UIImage) -> OCRCandidateReview {\n            switch self {\n            case .productNames(let names):\n                return OCRCandidateReview(image: image, productNames: names)\n            case .expirations(let dates):\n                return OCRCandidateReview(image: image, expirations: dates)\n            }\n        }\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "異なる実行環境に安全に渡せることを示すのが `Sendable` です。渡すのは対象、時刻の基準、文字と位置です。画像は画面側に残し、候補が戻った後にだけ組み合わせます。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+          "lineRange": {
+            "start": 9,
+            "end": 37
+          },
+          "text": "読み取りの対象と認識した行を渡して、候補の抽出を画面更新から切り離します。",
+          "shas": [
+            "cc0ad331b7a8475dfee9de977e4db4e4c6055502"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "guard",
+      "kind": "codebase",
+      "category": "写真から確定まで",
+      "label": "認識後と抽出後、二度の確認が必要な理由",
+      "gist": "最初の確認を通った後でも、候補を探す間に取り消される可能性があります。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "認識した文字が返ってきた時点で確認を行い、終了済みなら候補探しを始めません。候補探しが始まった後にも、手入力や画面離脱が起きます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+            "start": 80,
+            "end": 102,
+            "text": "        let result = await read(image)\n        guard isCurrent(image) else {\n            return\n        }\n\n        switch result {\n        case .success(let lines):\n            let candidates = await extract(target, lines)\n            guard isCurrent(image) else {\n                return\n            }\n            phase = .review(candidates.review(image: image))\n        case .failure(let failure):\n            phase = .failed(failure)\n        }\n    }\n\n    private func isCurrent(_ image: UIImage) -> Bool {\n        guard case .recognizing(let current) = phase else {\n            return false\n        }\n        return !Task.isCancelled && current === image\n    }"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "候補を表示する直前にも同じ判定を行い、処理が取り消された、画面が終了した、画像が変わった、のどの場合にも古い結果を捨てます。抽出中の計算を途中で打ち切る仕組みはありません。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": "src/SeasoningManager/SeasoningManager/Features/OCR/OCRScanView.swift",
+          "lineRange": {
+            "start": 80,
+            "end": 102
+          },
+          "text": "最初の確認を通った後でも、候補を探す間に取り消される可能性があります。",
+          "shas": [
+            "cc0ad331b7a8475dfee9de977e4db4e4c6055502"
+          ]
+        }
+      ],
+      "tests": [
+        "leave",
+        "stop"
       ],
       "status": "added"
     }
