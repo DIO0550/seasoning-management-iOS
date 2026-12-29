@@ -141,6 +141,48 @@ struct OCRScanViewTests {
         #expect(next.candidates.map(\.source) == [name])
     }
 
+    @Test func manualInputDuringExtractionPreventsLateReview() async throws {
+        let date = try line("賞味期限 2026.09.28")
+        var outcomes: [OCRScanFlow.Outcome] = []
+        let flow = OCRScanFlow(target: .expiration(timeZone: .gmt)) { outcomes.append($0) }
+        flow.selectImage(UIImage())
+        await flow.recognize(
+            extract: { target, lines in
+                flow.handle(.manualInput)
+                return await target.extract(from: lines)
+            },
+            using: { _ in .success([date]) }
+        )
+
+        guard case .finished = flow.phase else {
+            Issue.record("手入力へ戻った後に候補確認が開いた")
+            return
+        }
+        #expect(outcomes == [.manualInput])
+    }
+
+    @Test func cancelledExtractionDoesNotReplaceTheNextReview() async throws {
+        let previous = try line("みそ")
+        let flow = OCRScanFlow(target: .productName) { _ in Issue.record("画面離脱で値を通知した") }
+        flow.selectImage(UIImage())
+        let task = Task {
+            await flow.recognize(
+                extract: { target, lines in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return await target.extract(from: lines)
+                },
+                using: { _ in .success([previous]) }
+            )
+        }
+        await task.value
+        #expect(task.isCancelled)
+
+        let name = try line("みりん")
+        await flow.recognize { _ in .success([name]) }
+        let next = try #require(reviewing(flow))
+        #expect(next.candidates.map(\.source) == [name])
+    }
+
     private func line(_ text: String) throws -> RecognizedTextLine {
         try #require(RecognizedTextLine(text: text, boundingBox: .zero))
     }

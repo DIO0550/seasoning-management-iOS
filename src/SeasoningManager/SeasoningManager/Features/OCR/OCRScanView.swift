@@ -6,16 +6,31 @@ import UIKit
 @MainActor
 @Observable
 final class OCRScanFlow {
-    enum Target {
+    nonisolated enum Target: Sendable {
         case productName
         case expiration(timeZone: TimeZone)
 
-        func review(image: UIImage, lines: [RecognizedTextLine]) -> OCRCandidateReview {
+        @concurrent
+        func extract(from lines: [RecognizedTextLine]) async -> Candidates {
             switch self {
             case .productName:
-                return OCRCandidateReview(image: image, productNames: ProductNameCandidates.extract(from: lines))
+                return .productNames(ProductNameCandidates.extract(from: lines))
             case .expiration(let timeZone):
-                let dates = ExpirationCandidates.extract(from: lines, timeZone: timeZone)
+                return .expirations(ExpirationCandidates.extract(from: lines, timeZone: timeZone))
+            }
+        }
+    }
+
+    nonisolated enum Candidates: Sendable {
+        case productNames([RecognizedTextLine])
+        case expirations([ExpirationCandidate])
+
+        @MainActor
+        func review(image: UIImage) -> OCRCandidateReview {
+            switch self {
+            case .productNames(let names):
+                return OCRCandidateReview(image: image, productNames: names)
+            case .expirations(let dates):
                 return OCRCandidateReview(image: image, expirations: dates)
             }
         }
@@ -52,22 +67,38 @@ final class OCRScanFlow {
         phase = .recognizing(image)
     }
 
-    func recognize(using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>) async {
+    func recognize(
+        extract: @MainActor (Target, [RecognizedTextLine]) async -> Candidates = { target, lines in
+            await target.extract(from: lines)
+        },
+        using read: @MainActor (UIImage) async -> Result<[RecognizedTextLine], RecognitionFailure>
+    ) async {
         guard case .recognizing(let image) = phase, !Task.isCancelled else {
             return
         }
 
         let result = await read(image)
-        guard !Task.isCancelled, case .recognizing(let current) = phase, current === image else {
+        guard isCurrent(image) else {
             return
         }
 
         switch result {
         case .success(let lines):
-            phase = .review(target.review(image: image, lines: lines))
+            let candidates = await extract(target, lines)
+            guard isCurrent(image) else {
+                return
+            }
+            phase = .review(candidates.review(image: image))
         case .failure(let failure):
             phase = .failed(failure)
         }
+    }
+
+    private func isCurrent(_ image: UIImage) -> Bool {
+        guard case .recognizing(let current) = phase else {
+            return false
+        }
+        return !Task.isCancelled && current === image
     }
 
     func handle(_ action: OCRCandidateReview.Action) {
