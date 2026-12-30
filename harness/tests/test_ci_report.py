@@ -644,6 +644,8 @@ def wiring_errors(workflow):
     tests = jobs.get("tests", "")
     if not re.search(r"^ {4}name: \$\{\{ matrix\.name \}\}$", tests, re.M):
         errors.append("Test job name is not the matrix name")
+    if "    timeout-minutes: ${{ matrix.timeout }}" not in tests.splitlines():
+        errors.append("Test job timeout must come from the matrix")
     run = step_block(tests, "Run tests")
     if run is None:
         errors.append("Test job has no Run tests step")
@@ -681,6 +683,10 @@ def shard_configuration(workflow, sources):
               len(re.findall(r"(?<![\w.-])only:[ \t]", matrix))]
     if any(count != len(shards) for count in counts):
         errors.append(f"Matrix entry without name/report/only/skip/timeout in order: {counts} vs {len(shards)}")
+    for shard in shards:
+        expected_timeout = "15" if shard["name"] == "Unit tests" else "45"
+        if shard["timeout"] != expected_timeout:
+            errors.append(f"Unexpected timeout for {shard['name']}: expected {expected_timeout} minutes")
     keys = [shard["report"] for shard in shards]
     if len(set(keys)) != len(keys) or not all(CI_REPORT.REPORT_KEY.fullmatch(key) for key in keys):
         errors.append(f"Invalid or duplicate report keys: {keys}")
@@ -747,7 +753,7 @@ class WorkflowShardTests(unittest.TestCase):
     def edit_shard(self, name, field, value):
         lines = self.workflow.split("\n")
         start = lines.index(f"          - name: {name}")
-        offset = {"report": 1, "only": 2, "skip": 3}[field]
+        offset = {"report": 1, "only": 2, "skip": 3, "timeout": 4}[field]
         lines[start + offset] = f"            {field}: {value}"
         return "\n".join(lines)
 
@@ -755,7 +761,7 @@ class WorkflowShardTests(unittest.TestCase):
         errors, shards, named = shard_configuration(self.workflow, self.sources)
         self.assertEqual(errors, [])
         self.assertEqual(len(shards), 5)
-        self.assertEqual(len(named), 13)
+        self.assertEqual(len(named), 15)
         self.assertEqual([shard["name"] for shard in shards], [name for name, _, _ in REPORTS])
         self.assertEqual([shard["report"].upper() for shard in shards], [variable for _, _, variable in REPORTS])
 
@@ -775,6 +781,7 @@ class WorkflowShardTests(unittest.TestCase):
                 "UI tests (その他)", "skip", '"' + rest_skip.rsplit(",", 1)[0] + '"'),
             "Unit tests must run in exactly one shard": self.edit_shard(
                 "Unit tests", "skip", '"SeasoningManagerTests/SeasoningSuite"'),
+            "Unexpected timeout for UI tests (2)": self.edit_shard("UI tests (2)", "timeout", "25"),
             "Matrix entry without": self.edit_shard("Unit tests", "skip", ""),
             "tests.outputs do not match": self.workflow.replace(
                 "outputs.ui_rest_report }}\n    strategy", "outputs.ui_other_report }}\n    strategy"),
@@ -824,6 +831,8 @@ class WorkflowShardTests(unittest.TestCase):
                 "TEST_ONLY: ${{ matrix.only }}", "TEST_ONLY: SeasoningManagerUITests"),
             "Run tests step does not pass: bash harness/test-ios.sh": self.workflow.replace(
                 'bash harness/test-ios.sh "$TEST_ONLY" ', 'bash harness/test-ios.sh all '),
+            "Test job timeout must come from the matrix": self.workflow.replace(
+                "timeout-minutes: ${{ matrix.timeout }}", "timeout-minutes: 25"),
             "Test job name is not the matrix name": self.workflow.replace(
                 "    name: ${{ matrix.name }}", "    name: iOS ${{ matrix.name }}"),
             "Build job name does not match": self.workflow.replace(

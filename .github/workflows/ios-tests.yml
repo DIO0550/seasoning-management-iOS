@@ -97,6 +97,7 @@ jobs:
       # 名前つきシャードは商品・在庫のクラスをまたいで実測時間でほぼ均等に配分する。
       # その他は名前つきを除く残り（新規の UI テストを含む）。
       # 偏りが出たら名前つきシャードとその他の間でテストを入れ替える。
+      # UI は再配分後の見積もり約17分（準備・集計込み）に、XCTest の開始待ち約22分と余裕を加える。
       matrix:
         include:
           - name: Unit tests
@@ -106,24 +107,24 @@ jobs:
             timeout: 15
           - name: UI tests (1)
             report: ui_1_report
-            only: "SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputsSaveAndReopenAfterRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testRegisteringSameProductTwiceAddsOneUnopenedItemPerSave,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductEditingSavesToDetailsAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductListOpensDetailsAndReturnsToList"
+            only: "SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputsSaveAndReopenAfterRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testRegisteringSameProductTwiceAddsOneUnopenedItemPerSave,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductEditingSavesToDetailsAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductListOpensDetailsAndReturnsToList,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testOpeningOneItemRequiresConfirmationAndSavesSelectedPastDate"
             skip: ""
-            timeout: 25
+            timeout: 45
           - name: UI tests (2)
             report: ui_2_report
             only: "SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalEditingCancelAndClearLastNutrient,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testProductPickerReselectionAndBackPreserveExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputErrorsKeepValuesAndAllowCorrection,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationCancelAndBackDiscardInput"
             skip: ""
-            timeout: 25
+            timeout: 45
           - name: UI tests (3)
             report: ui_3_report
-            only: "SeasoningManagerUITests/SeasoningManagerInventoryUITests/testBackDiscardsItemInputAndNextFormCanSaveExpiration,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testDeletingOneItemRequiresConfirmationAndKeepsSibling,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testNewProductIsSelectedButItemWaitsForSaveAndPersistsWithoutExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationShowsRequiredErrorAndPreservesInput,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch"
+            only: "SeasoningManagerUITests/SeasoningManagerInventoryUITests/testBackDiscardsItemInputAndNextFormCanSaveExpiration,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testDeletingOneItemRequiresConfirmationAndKeepsSibling,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testNewProductIsSelectedButItemWaitsForSaveAndPersistsWithoutExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationShowsRequiredErrorAndPreservesInput,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory"
             skip: ""
-            timeout: 25
+            timeout: 45
           - name: UI tests (その他)
             report: ui_rest_report
             only: "SeasoningManagerUITests"
-            skip: "SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputsSaveAndReopenAfterRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testRegisteringSameProductTwiceAddsOneUnopenedItemPerSave,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductEditingSavesToDetailsAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductListOpensDetailsAndReturnsToList,SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalEditingCancelAndClearLastNutrient,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testProductPickerReselectionAndBackPreserveExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputErrorsKeepValuesAndAllowCorrection,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationCancelAndBackDiscardInput,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testBackDiscardsItemInputAndNextFormCanSaveExpiration,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testDeletingOneItemRequiresConfirmationAndKeepsSibling,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testNewProductIsSelectedButItemWaitsForSaveAndPersistsWithoutExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationShowsRequiredErrorAndPreservesInput,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch"
-            timeout: 25
+            skip: "SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputsSaveAndReopenAfterRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testRegisteringSameProductTwiceAddsOneUnopenedItemPerSave,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductEditingSavesToDetailsAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductListOpensDetailsAndReturnsToList,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testOpeningOneItemRequiresConfirmationAndSavesSelectedPastDate,SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalEditingCancelAndClearLastNutrient,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testProductPickerReselectionAndBackPreserveExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testOptionalInputErrorsKeepValuesAndAllowCorrection,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationCancelAndBackDiscardInput,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testBackDiscardsItemInputAndNextFormCanSaveExpiration,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testDeletingOneItemRequiresConfirmationAndKeepsSibling,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testNewProductIsSelectedButItemWaitsForSaveAndPersistsWithoutExpiration,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationShowsRequiredErrorAndPreservesInput,SeasoningManagerUITests/SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch,SeasoningManagerUITests/SeasoningManagerInventoryUITests/testConsumingOneItemRejectsDatesBeforeOpeningAndMovesOnlyTargetToHistory"
+            timeout: 45
     runs-on: xcode-27
     timeout-minutes: ${{ matrix.timeout }}
     env:
@@ -186,6 +187,12 @@ jobs:
           HARNESS_SKIP_TESTING: ${{ matrix.skip }}
           TEST_ONLY: ${{ matrix.only }}
         run: |
+          # XCTest の起動待ちで出力が途切れても、ランナーの負荷を2分ごとに残す。
+          if [[ "$TEST_ONLY" == SeasoningManagerUITests* ]]; then
+            top -l 0 -s 120 -n 5 -o cpu -stats pid,command,cpu,mem &
+            monitor_pid=$!
+            trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" || true' EXIT
+          fi
           bash harness/test-ios.sh "$TEST_ONLY" "platform=iOS Simulator,id=$SIMULATOR_ID"
 
       - name: Collect results for PR comment
