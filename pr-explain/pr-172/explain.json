@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 172,
-  "sha": "c43641c81d59e835463ac785444eea081602d2aa",
+  "sha": "54ff47b63a54590294bc9e0dfa84440e3d57e6e4",
   "issue": 59,
   "overview": {
     "title": "写真から候補を選ぶまで",
@@ -339,6 +339,34 @@
           "text": "テストの出力が途切れても、2分ごとに負荷を記録します。最初の標本は比較対象がないため、プロセス別のCPU使用率は2回目から読みます。"
         }
       ]
+    },
+    {
+      "sha": "54ff47b63a54590294bc9e0dfa84440e3d57e6e4",
+      "phase": "revise",
+      "role": "UIテストを実行するシミュレーターを切り替える",
+      "why": "上限を45分に延ばした後も4組中3組が取り消されました。同じランナーイメージでiOS 27.0の起動が止まる問題が報告され、GitHubの担当者が27.2を案内しています。",
+      "review": [
+        "ビルドと単体テストで最低対応OSの確認を続けているか。",
+        "27.2が見つからないときに、別のOSで検査を通してしまわないか。"
+      ],
+      "before": [
+        {
+          "text": "すべてのテストでiOS 27.0の先頭のiPhoneを使っていました。"
+        }
+      ],
+      "after": [
+        {
+          "text": "UIの4組はiOS 27.2のiPhone 18 Proを優先します。単体テストは引き続き27.0です。"
+        }
+      ],
+      "notes": [
+        {
+          "path": ".github/workflows/ios-tests.yml",
+          "start": 154,
+          "end": 158,
+          "text": "指定したOSの中だけで端末を探します。27.2で優先機種を使えないときも、候補は同じOSの利用可能なiPhoneに限ります。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -592,8 +620,8 @@
       "commit": "c43641c81d59e835463ac785444eea081602d2aa",
       "excerpt": {
         "path": "harness/tests/test_ci_report.py",
-        "start": 782,
-        "end": 785,
+        "start": 824,
+        "end": 827,
         "text": "            \"Unit tests must run in exactly one shard\": self.edit_shard(\n                \"Unit tests\", \"skip\", '\"SeasoningManagerTests/SeasoningSuite\"'),\n            \"Unexpected timeout for UI tests (2)\": self.edit_shard(\"UI tests (2)\", \"timeout\", \"25\"),\n            \"Matrix entry without\": self.edit_shard(\"Unit tests\", \"skip\", \"\"),"
       }
     },
@@ -615,9 +643,32 @@
       "commit": "c43641c81d59e835463ac785444eea081602d2aa",
       "excerpt": {
         "path": "harness/tests/test_ci_report.py",
-        "start": 832,
-        "end": 835,
+        "start": 874,
+        "end": 877,
         "text": "            \"Run tests step does not pass: bash harness/test-ios.sh\": self.workflow.replace(\n                'bash harness/test-ios.sh \"$TEST_ONLY\" ', 'bash harness/test-ios.sh all '),\n            \"Test job timeout must come from the matrix\": self.workflow.replace(\n                \"timeout-minutes: ${{ matrix.timeout }}\", \"timeout-minutes: 25\"),"
+      }
+    },
+    {
+      "id": "runtime",
+      "suite": "workflow",
+      "name": "test_simulator_selection_keeps_unit_on_minimum_os_and_ui_on_27_2",
+      "why": "実行先を切り替えた後も単体テストが最低対応OSを使うことを確かめます。",
+      "given": "27.0と27.2の端末一覧を用意し、27.2の端末が使えない場合も作る",
+      "when": "実際のワークフローの選択処理に、単体とUI各組の識別子を渡す",
+      "then": "単体は27.0、UIは27.2で起動する端末を選びます。27.2に候補がないときは起動前に失敗します。",
+      "techniques": [
+        "regression",
+        "error"
+      ],
+      "targets": [
+        ".github/workflows/ios-tests.yml"
+      ],
+      "commit": "54ff47b63a54590294bc9e0dfa84440e3d57e6e4",
+      "excerpt": {
+        "path": "harness/tests/test_ci_report.py",
+        "start": 794,
+        "end": 808,
+        "text": "        mixed = [fallback, preferred]\n        for report, phones, expected in [(\"unit_report\", mixed, \"minimum\"), (\"ui_1_report\", mixed, \"preferred\"),\n                                         (\"ui_rest_report\", ignored + [fallback], \"fallback\")]:\n            with self.subTest(report=report):\n                result = select(report, phones)\n                self.assertEqual(result.returncode, 0, result.stderr)\n                self.assertIn(f\"SIMULATOR_ID={expected}\", result.stdout.splitlines())\n                self.assertIn(f\"boot={expected}\", result.stdout.splitlines())\n\n        for report, phones in [(\"ui_2_report\", ignored), (\"ui_3_report\", None)]:\n            with self.subTest(report=report):\n                missing = select(report, phones)\n                self.assertNotEqual(missing.returncode, 0)\n                self.assertIn(\"No available iPhone simulator for iOS 27.2\", missing.stderr)\n                self.assertNotIn(\"boot=\", missing.stdout)"
       }
     }
   ],
@@ -1141,6 +1192,53 @@
       "tests": [
         "budget",
         "wiring"
+      ],
+      "status": "added"
+    },
+    {
+      "id": "simulator",
+      "kind": "codebase",
+      "category": "CIの実行先",
+      "label": "最低対応OSとテストの実行先",
+      "gist": "アプリを使える最も古いOSと、テストで実際に起動するOSは別々に指定できます。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "シミュレーターは、Mac上でiPhoneの動きを再現する仕組みです。機種のほかに、その中で動かすOSの一式（ランタイム）を選びます。CIではどの組のテストかを示す値をREPORT_KEYに渡します。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": ".github/workflows/ios-tests.yml",
+            "start": 150,
+            "end": 158,
+            "text": "          ios=27.2\n          if [[ \"$REPORT_KEY\" == unit_report ]]; then\n            ios=27.0\n          fi\n          simulator_id=$(xcrun simctl list devices available --json | jq -er --arg ios \"$ios\" '\n            [.devices[\"com.apple.CoreSimulator.SimRuntime.iOS-\" + ($ios | split(\".\") | join(\"-\"))][]?\n             | select(.isAvailable and (.name | startswith(\"iPhone\")))]\n            | (map(select($ios == \"27.2\" and .name == \"iPhone 18 Pro\"))[0] // .[0]).udid\n            // error(\"No available iPhone simulator for iOS \\($ios)\")"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "unit_reportは単体テストの識別子です。この組だけ27.0を使います。UIの組では27.2の端末一覧から利用可能なiPhoneを絞り、起動に使う識別子（udid）を取り出します。候補がなければerrorで処理が止まります。"
+        },
+        {
+          "kind": "text",
+          "text": "この変更後もアプリの最低対応OSは27.0です。ただし27.0での画面操作は今回のUIテストでは確認できません。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": ".github/workflows/ios-tests.yml",
+          "lineRange": {
+            "start": 150,
+            "end": 158
+          },
+          "text": "テストの種類からOSを決め、端末を選ぶ箇所です。",
+          "shas": [
+            "54ff47b63a54590294bc9e0dfa84440e3d57e6e4"
+          ]
+        }
+      ],
+      "tests": [
+        "runtime"
       ],
       "status": "added"
     }
