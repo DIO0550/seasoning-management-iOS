@@ -1,7 +1,7 @@
 {
   "version": 1,
   "pr": 172,
-  "sha": "cc0ad331b7a8475dfee9de977e4db4e4c6055502",
+  "sha": "c43641c81d59e835463ac785444eea081602d2aa",
   "issue": 59,
   "overview": {
     "title": "写真から候補を選ぶまで",
@@ -53,6 +53,11 @@
       "id": "scan",
       "label": "文字の読み取り",
       "role": "写真から候補を選び、確定した値だけを返します。"
+    },
+    {
+      "id": "ci",
+      "label": "UIテストの実行",
+      "role": "4グループが独立して検証を終えられるようにします。"
     }
   ],
   "concepts": [
@@ -97,6 +102,18 @@
       "name": "読み取りのテスト",
       "role": "認識結果を指定して、実際の状態の変化と通知を確かめます。",
       "feature": "scan"
+    },
+    {
+      "path": ".github/workflows/ios-tests.yml",
+      "feature": "ci",
+      "name": "テストの配分と制限時間",
+      "role": "実行するテストと時間枠を各ジョブに渡します。"
+    },
+    {
+      "path": "harness/tests/test_ci_report.py",
+      "feature": "ci",
+      "name": "実行設定の検査",
+      "role": "テストの重複と除外漏れ、制限時間の誤設定を検出します。"
     }
   ],
   "messages": [
@@ -294,6 +311,34 @@
           "text": "待っている間に手入力に戻った場合は、確認画面に進みません。"
         }
       ]
+    },
+    {
+      "sha": "c43641c81d59e835463ac785444eea081602d2aa",
+      "phase": "revise",
+      "role": "長いUIテストを分け、起動が遅れたときの余裕を確保する",
+      "why": "過去2回の成功時は「その他」のジョブだけで23分を超えました。今回の修正前の再実行では、別のグループでも結果の出力先表示からテスト開始までに22分25秒かかりました。",
+      "review": [
+        "開封と消費を移した先と「その他」の除外一覧が一致するか。",
+        "負荷の記録を止めるときにテスト失敗を隠さないか。"
+      ],
+      "before": [
+        {
+          "text": "UIテストは4・4・5・9件に分かれ、準備から集計まで25分で打ち切られていました。"
+        }
+      ],
+      "after": [
+        {
+          "text": "開封を1組目、消費を3組目に移し、5・4・6・7件に分けます。UIの上限は45分、単体は15分です。"
+        }
+      ],
+      "notes": [
+        {
+          "path": ".github/workflows/ios-tests.yml",
+          "start": 190,
+          "end": 195,
+          "text": "テストの出力が途切れても、2分ごとに負荷を記録します。最初の標本は比較対象がないため、プロセス別のCPU使用率は2回目から読みます。"
+        }
+      ]
     }
   ],
   "suites": [
@@ -301,6 +346,11 @@
       "id": "flow",
       "label": "読み取りの進行",
       "file": "src/SeasoningManager/SeasoningManagerTests/OCRScanViewTests.swift"
+    },
+    {
+      "id": "workflow",
+      "label": "CI設定の回帰検査",
+      "file": "harness/tests/test_ci_report.py"
     }
   ],
   "tests": [
@@ -522,6 +572,52 @@
         "start": 164,
         "end": 184,
         "text": "    @Test func cancelledExtractionDoesNotReplaceTheNextReview() async throws {\n        let previous = try line(\"みそ\")\n        let flow = OCRScanFlow(target: .productName) { _ in Issue.record(\"画面離脱で値を通知した\") }\n        flow.selectImage(UIImage())\n        let task = Task {\n            await flow.recognize(\n                extract: { target, lines in\n                    withUnsafeCurrentTask { $0?.cancel() }\n                    return await target.extract(from: lines)\n                },\n                using: { _ in .success([previous]) }\n            )\n        }\n        await task.value\n        #expect(task.isCancelled)\n\n        let name = try line(\"みりん\")\n        await flow.recognize { _ in .success([name]) }\n        let next = try #require(reviewing(flow))\n        #expect(next.candidates.map(\\.source) == [name])\n    }"
+      }
+    },
+    {
+      "id": "budget",
+      "suite": "workflow",
+      "name": "test_inconsistent_shards_are_rejected",
+      "why": "制限時間の設定が一部だけ元に戻る事故を防ぎます。",
+      "given": "グループ別に上限を指定する",
+      "when": "UIの2組目だけ25分に戻す",
+      "then": "2組目の上限に対する設定エラーが出る",
+      "techniques": [
+        "regression",
+        "error"
+      ],
+      "targets": [
+        ".github/workflows/ios-tests.yml"
+      ],
+      "commit": "c43641c81d59e835463ac785444eea081602d2aa",
+      "excerpt": {
+        "path": "harness/tests/test_ci_report.py",
+        "start": 782,
+        "end": 785,
+        "text": "            \"Unit tests must run in exactly one shard\": self.edit_shard(\n                \"Unit tests\", \"skip\", '\"SeasoningManagerTests/SeasoningSuite\"'),\n            \"Unexpected timeout for UI tests (2)\": self.edit_shard(\"UI tests (2)\", \"timeout\", \"25\"),\n            \"Matrix entry without\": self.edit_shard(\"Unit tests\", \"skip\", \"\"),"
+      }
+    },
+    {
+      "id": "wiring",
+      "suite": "workflow",
+      "name": "test_reporter_lookups_and_matrix_wiring_must_exist",
+      "why": "制限時間の設定が一部だけ元に戻る事故を防ぎます。",
+      "given": "各グループの値は正しい",
+      "when": "ジョブの上限を一律25分に置き換える",
+      "then": "各グループの値が使われていないことを検出する",
+      "techniques": [
+        "regression",
+        "error"
+      ],
+      "targets": [
+        ".github/workflows/ios-tests.yml"
+      ],
+      "commit": "c43641c81d59e835463ac785444eea081602d2aa",
+      "excerpt": {
+        "path": "harness/tests/test_ci_report.py",
+        "start": 832,
+        "end": 835,
+        "text": "            \"Run tests step does not pass: bash harness/test-ios.sh\": self.workflow.replace(\n                'bash harness/test-ios.sh \"$TEST_ONLY\" ', 'bash harness/test-ios.sh all '),\n            \"Test job timeout must come from the matrix\": self.workflow.replace(\n                \"timeout-minutes: ${{ matrix.timeout }}\", \"timeout-minutes: 25\"),"
       }
     }
   ],
@@ -1001,6 +1097,50 @@
       "tests": [
         "leave",
         "stop"
+      ],
+      "status": "added"
+    },
+    {
+      "id": "timeout",
+      "kind": "codebase",
+      "category": "CIの待ち時間",
+      "label": "テストが始まる前にも時間を使う理由",
+      "gist": "ジョブの制限時間には端末の準備、テスト実行、結果の集計が含まれます。",
+      "passages": [
+        {
+          "kind": "text",
+          "text": "同じジョブを条件ごとに繰り返す設定をマトリックスと呼びます。各行の timeout に分数を置き、下の timeout-minutes がその値を読みます。"
+        },
+        {
+          "kind": "excerpt",
+          "excerpt": {
+            "path": ".github/workflows/ios-tests.yml",
+            "start": 127,
+            "end": 129,
+            "text": "            timeout: 45\n    runs-on: xcode-27\n    timeout-minutes: ${{ matrix.timeout }}"
+          }
+        },
+        {
+          "kind": "text",
+          "text": "45分は打ち切りの上限です。実行と集計が先に終われば、すぐに終了します。PR #171 の各テストの所要時間を新しい配分で足し直すと、最も長い組のテスト本体は16分4秒から9分23秒になる見込みです。起動や集計の時間は別にかかります。"
+        }
+      ],
+      "occurrences": [
+        {
+          "path": ".github/workflows/ios-tests.yml",
+          "lineRange": {
+            "start": 127,
+            "end": 129
+          },
+          "text": "マトリックスの各行から上限を読みます。",
+          "shas": [
+            "c43641c81d59e835463ac785444eea081602d2aa"
+          ]
+        }
+      ],
+      "tests": [
+        "budget",
+        "wiring"
       ],
       "status": "added"
     }
