@@ -141,15 +141,24 @@ jobs:
           persist-credentials: false
 
       # 起動を待たずに次へ進み、成果物のダウンロードと展開に重ねる。
-      - name: Select and start booting an iOS 27.0 simulator
+      - name: Select and start booting an iOS simulator
+        env:
+          REPORT_KEY: ${{ matrix.report }}
         run: |
-          simulator_id=$(xcrun simctl list devices available --json | jq -er '
-            [.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"][]?
-             | select(.isAvailable and (.name | startswith("iPhone")))][0].udid
-            // error("No available iPhone simulator for iOS 27.0")
+          # xcode-27 の iOS 27.0 起動停止を UI テストで回避する。最低 OS は単体テストで確認する。
+          # https://github.com/actions/runner-images/issues/15609#issuecomment-8186589196
+          ios=27.2
+          if [[ "$REPORT_KEY" == unit_report ]]; then
+            ios=27.0
+          fi
+          simulator_id=$(xcrun simctl list devices available --json | jq -er --arg ios "$ios" '
+            [.devices["com.apple.CoreSimulator.SimRuntime.iOS-" + ($ios | split(".") | join("-"))][]?
+             | select(.isAvailable and (.name | startswith("iPhone")))]
+            | (map(select($ios == "27.2" and .name == "iPhone 18 Pro"))[0] // .[0]).udid
+            // error("No available iPhone simulator for iOS \($ios)")
           ')
           echo "SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-          echo "Selected simulator: $simulator_id"
+          echo "Selected iOS $ios simulator: $simulator_id"
           # 起動済みなどで失敗しても、後の bootstatus -b が起動と完了を確かめる。
           xcrun simctl boot "$simulator_id" || echo "::notice::simctl boot did not start; bootstatus will retry."
 

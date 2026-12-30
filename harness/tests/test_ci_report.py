@@ -765,6 +765,48 @@ class WorkflowShardTests(unittest.TestCase):
         self.assertEqual([shard["name"] for shard in shards], [name for name, _, _ in REPORTS])
         self.assertEqual([shard["report"].upper() for shard in shards], [variable for _, _, variable in REPORTS])
 
+    @unittest.skipUnless(shutil.which("jq"), "Simulator selection requires jq")
+    def test_simulator_selection_keeps_unit_on_minimum_os_and_ui_on_27_2(self):
+        step = step_block(job_blocks(self.workflow)["tests"], "Select and start booting an iOS simulator")
+        self.assertIn("REPORT_KEY: ${{ matrix.report }}", step)
+        shell = """
+            xcrun() {
+                case "$*" in
+                    "simctl list devices available --json") cat ;;
+                    "simctl boot "*) echo "boot=$3" ;;
+                    *) return 1 ;;
+                esac
+            }
+        """ + step.split("run: |\n", 1)[1]
+        minimum = {"name": "iPhone 18 Pro", "udid": "minimum", "isAvailable": True}
+        preferred = dict(minimum, udid="preferred")
+        fallback = dict(minimum, name="iPhone 17", udid="fallback")
+        ignored = [dict(preferred, isAvailable=False), dict(minimum, name="iPad Pro")]
+
+        def select(report, phones):
+            devices = {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [minimum]}
+            if phones is not None:
+                devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"] = phones
+            return subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", shell], input=json.dumps({"devices": devices}),
+                env=dict(os.environ, REPORT_KEY=report, GITHUB_ENV="/dev/stdout"), text=True, capture_output=True)
+
+        mixed = [fallback, preferred]
+        for report, phones, expected in [("unit_report", mixed, "minimum"), ("ui_1_report", mixed, "preferred"),
+                                         ("ui_rest_report", ignored + [fallback], "fallback")]:
+            with self.subTest(report=report):
+                result = select(report, phones)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"SIMULATOR_ID={expected}", result.stdout.splitlines())
+                self.assertIn(f"boot={expected}", result.stdout.splitlines())
+
+        for report, phones in [("ui_2_report", ignored), ("ui_3_report", None)]:
+            with self.subTest(report=report):
+                missing = select(report, phones)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn("No available iPhone simulator for iOS 27.2", missing.stderr)
+                self.assertNotIn("boot=", missing.stdout)
+
     def test_inconsistent_shards_are_rejected(self):
         moved = "SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch"
         shards = {shard["name"]: shard for shard in shard_configuration(self.workflow, self.sources)[1]}
