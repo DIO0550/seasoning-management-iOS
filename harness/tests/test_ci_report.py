@@ -644,6 +644,8 @@ def wiring_errors(workflow):
     tests = jobs.get("tests", "")
     if not re.search(r"^ {4}name: \$\{\{ matrix\.name \}\}$", tests, re.M):
         errors.append("Test job name is not the matrix name")
+    if "    timeout-minutes: ${{ matrix.timeout }}" not in tests.splitlines():
+        errors.append("Test job timeout must come from the matrix")
     run = step_block(tests, "Run tests")
     if run is None:
         errors.append("Test job has no Run tests step")
@@ -681,6 +683,10 @@ def shard_configuration(workflow, sources):
               len(re.findall(r"(?<![\w.-])only:[ \t]", matrix))]
     if any(count != len(shards) for count in counts):
         errors.append(f"Matrix entry without name/report/only/skip/timeout in order: {counts} vs {len(shards)}")
+    for shard in shards:
+        expected_timeout = "15" if shard["name"] == "Unit tests" else "45"
+        if shard["timeout"] != expected_timeout:
+            errors.append(f"Unexpected timeout for {shard['name']}: expected {expected_timeout} minutes")
     keys = [shard["report"] for shard in shards]
     if len(set(keys)) != len(keys) or not all(CI_REPORT.REPORT_KEY.fullmatch(key) for key in keys):
         errors.append(f"Invalid or duplicate report keys: {keys}")
@@ -747,7 +753,7 @@ class WorkflowShardTests(unittest.TestCase):
     def edit_shard(self, name, field, value):
         lines = self.workflow.split("\n")
         start = lines.index(f"          - name: {name}")
-        offset = {"report": 1, "only": 2, "skip": 3}[field]
+        offset = {"report": 1, "only": 2, "skip": 3, "timeout": 4}[field]
         lines[start + offset] = f"            {field}: {value}"
         return "\n".join(lines)
 
@@ -755,9 +761,51 @@ class WorkflowShardTests(unittest.TestCase):
         errors, shards, named = shard_configuration(self.workflow, self.sources)
         self.assertEqual(errors, [])
         self.assertEqual(len(shards), 5)
-        self.assertEqual(len(named), 13)
+        self.assertEqual(len(named), 15)
         self.assertEqual([shard["name"] for shard in shards], [name for name, _, _ in REPORTS])
         self.assertEqual([shard["report"].upper() for shard in shards], [variable for _, _, variable in REPORTS])
+
+    @unittest.skipUnless(shutil.which("jq"), "Simulator selection requires jq")
+    def test_simulator_selection_keeps_unit_on_minimum_os_and_ui_on_27_2(self):
+        step = step_block(job_blocks(self.workflow)["tests"], "Select and start booting an iOS simulator")
+        self.assertIn("REPORT_KEY: ${{ matrix.report }}", step)
+        shell = """
+            xcrun() {
+                case "$*" in
+                    "simctl list devices available --json") cat ;;
+                    "simctl boot "*) echo "boot=$3" ;;
+                    *) return 1 ;;
+                esac
+            }
+        """ + step.split("run: |\n", 1)[1]
+        minimum = {"name": "iPhone 18 Pro", "udid": "minimum", "isAvailable": True}
+        preferred = dict(minimum, udid="preferred")
+        fallback = dict(minimum, name="iPhone 17", udid="fallback")
+        ignored = [dict(preferred, isAvailable=False), dict(minimum, name="iPad Pro")]
+
+        def select(report, phones):
+            devices = {"com.apple.CoreSimulator.SimRuntime.iOS-27-0": [minimum]}
+            if phones is not None:
+                devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"] = phones
+            return subprocess.run(
+                ["bash", "-eo", "pipefail", "-c", shell], input=json.dumps({"devices": devices}),
+                env=dict(os.environ, REPORT_KEY=report, GITHUB_ENV="/dev/stdout"), text=True, capture_output=True)
+
+        mixed = [fallback, preferred]
+        for report, phones, expected in [("unit_report", mixed, "minimum"), ("ui_1_report", mixed, "preferred"),
+                                         ("ui_rest_report", ignored + [fallback], "fallback")]:
+            with self.subTest(report=report):
+                result = select(report, phones)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"SIMULATOR_ID={expected}", result.stdout.splitlines())
+                self.assertIn(f"boot={expected}", result.stdout.splitlines())
+
+        for report, phones in [("ui_2_report", ignored), ("ui_3_report", None)]:
+            with self.subTest(report=report):
+                missing = select(report, phones)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn("No available iPhone simulator for iOS 27.2", missing.stderr)
+                self.assertNotIn("boot=", missing.stdout)
 
     def test_inconsistent_shards_are_rejected(self):
         moved = "SeasoningManagerProductUITests/testProductRegistrationSavesAndSurvivesRelaunch"
@@ -775,6 +823,7 @@ class WorkflowShardTests(unittest.TestCase):
                 "UI tests (その他)", "skip", '"' + rest_skip.rsplit(",", 1)[0] + '"'),
             "Unit tests must run in exactly one shard": self.edit_shard(
                 "Unit tests", "skip", '"SeasoningManagerTests/SeasoningSuite"'),
+            "Unexpected timeout for UI tests (2)": self.edit_shard("UI tests (2)", "timeout", "25"),
             "Matrix entry without": self.edit_shard("Unit tests", "skip", ""),
             "tests.outputs do not match": self.workflow.replace(
                 "outputs.ui_rest_report }}\n    strategy", "outputs.ui_other_report }}\n    strategy"),
@@ -824,6 +873,8 @@ class WorkflowShardTests(unittest.TestCase):
                 "TEST_ONLY: ${{ matrix.only }}", "TEST_ONLY: SeasoningManagerUITests"),
             "Run tests step does not pass: bash harness/test-ios.sh": self.workflow.replace(
                 'bash harness/test-ios.sh "$TEST_ONLY" ', 'bash harness/test-ios.sh all '),
+            "Test job timeout must come from the matrix": self.workflow.replace(
+                "timeout-minutes: ${{ matrix.timeout }}", "timeout-minutes: 25"),
             "Test job name is not the matrix name": self.workflow.replace(
                 "    name: ${{ matrix.name }}", "    name: iOS ${{ matrix.name }}"),
             "Build job name does not match": self.workflow.replace(

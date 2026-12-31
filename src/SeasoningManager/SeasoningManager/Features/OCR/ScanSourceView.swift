@@ -4,8 +4,14 @@ import UIKit
 
 @MainActor
 struct ScanSourceView: View {
+    enum Source {
+        case camera
+        case photoLibrary
+    }
+
     private typealias Coordinator = ScanSourceCoordinator<PhotosPickerItem, UIImage>
 
+    @State private var pendingSource: Source?
     @State private var coordinator = Coordinator(
         authorizeCamera: ScanCameraAccess.prepare,
         importPhoto: ScanPhotoImport.load
@@ -15,9 +21,11 @@ struct ScanSourceView: View {
     private let onCancel: @MainActor () -> Void
 
     init(
+        initialSource: Source? = nil,
         onImageSelected: @escaping @MainActor (UIImage) -> Void,
         onCancel: @escaping @MainActor () -> Void
     ) {
+        _pendingSource = State(initialValue: initialSource)
         self.onImageSelected = onImageSelected
         self.onCancel = onCancel
     }
@@ -70,6 +78,19 @@ struct ScanSourceView: View {
         .onChange(of: coordinator.hasCompletion) { _, hasCompletion in
             if hasCompletion {
                 deliver(coordinator.takeCompletion())
+            }
+        }
+        .onAppear {
+            // 全画面カメラから戻ったときに、もう一度起動しない。
+            let source = pendingSource
+            pendingSource = nil
+            switch source {
+            case .camera:
+                coordinator.startCamera()
+            case .photoLibrary:
+                coordinator.presentPhotoPicker()
+            case nil:
+                break
             }
         }
         .onDisappear(perform: coordinator.abandonPendingWork)
